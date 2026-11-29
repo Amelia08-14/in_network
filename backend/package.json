@@ -21,7 +21,8 @@
     "emails:preview": "tsx prisma/preview-emails.ts",
     "matching:diagnostic": "tsx prisma/matching-diagnostic.ts",
     "lint": "eslint src --ext .ts",
-    "crm:reset": "tsx prisma/crm-reset.ts"
+    "crm:reset": "tsx prisma/crm-reset.ts",
+    "crm:import-odoo": "tsx prisma/import-odoo.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

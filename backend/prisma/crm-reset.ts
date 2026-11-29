@@ -7,43 +7,35 @@ import { PrismaClient } from '../src/generated/prisma/client';
 import { env } from '../src/config/env';
 import { CHANNEL_LABEL, PIPELINE_LABEL, STAGE_LABEL } from '../src/modules/crm/workflow';
 
-// Remise à zéro du CRM (demande du 24/11/2026) : l'équipe repart sur un CRM
-// propre avec le nouveau parcours (tout prospect chez l'Office Manager).
+// Remise à zéro COMPLÈTE du CRM et des clients (décision du 29/11/2026) :
+// l'équipe repart de zéro ; l'Office Manager ressaisit ensuite les vrais
+// clients à partir du classeur Excel produit ici.
 //
 //   npm run crm:reset
 //
 // 1. SAUVEGARDE dans backups/crm-reset-<date>/ :
 //      • base-complete.sql   dump MySQL complet (si mysqldump est installé)
-//      • crm.json            toutes les lignes des tables du CRM, telles quelles
-//      • crm.xlsx            classeur lisible : clients et prospects, membres,
-//                            devis, proformas/factures, journal, agenda, reçus,
-//                            services lancés, commissions, demandes du site
+//      • crm.json            toutes les lignes supprimées, telles quelles
+//      • crm.xlsx            classeur pour l'Office Manager : 1er onglet
+//                            « Contacts à reprendre » (une ligne par personne,
+//                            dédoublonnée, avec une colonne À reprendre oui/non),
+//                            puis le détail (prospects, membres, devis,
+//                            factures, journal, agenda, reçus, services…)
 //    Si la sauvegarde échoue, rien n'est supprimé.
-// 2. REMISE À ZÉRO — on garde tout ce qui a été PAYÉ :
-//      • factures payées (ou remboursées) avec leurs lignes, les services
-//        lancés et les commissions qui en découlent ;
-//      • les devis qui ont donné ces factures, et les prospects concernés
-//        (passés à « Payé », sans tâche ouverte) ;
-//      • les reçus de paiement acceptés de ces factures / devis.
-//    Tout le reste du circuit commercial est supprimé : prospects en cours ou
-//    perdus, journal, agenda, devis et proformas non payés, reçus en attente,
-//    demandes de devis du site et messages de contact, notifications CRM.
-//    Comptes (membres, équipe), catalogue, espaces, événements : intacts.
-//    La numérotation des devis / factures continue (DocumentSequence intact).
-
-const KEPT_INVOICE = ['PAID', 'REFUNDED'] as const;
-
-const MEMBER_CRM_NOTIFICATIONS = [
-  'quote_received',
-  'quote_in_review',
-  'quote_reminder',
-  'quote_expired',
-  'quote_returned',
-  'proforma_received',
-  'payment_proof_accepted',
-  'payment_proof_rejected',
-  'invoice_overdue',
-];
+// 2. REMISE À ZÉRO, dans une transaction (tout ou rien) :
+//      • tout le circuit commercial, PAYÉ COMPRIS : prospects, journal, agenda,
+//        devis, proformas et factures, reçus, services lancés, commissions ;
+//      • demandes de devis du site et messages de contact ;
+//      • tous les comptes MEMBRE avec leur profil, entreprise, abonnements,
+//        réservations, paiements, inscriptions aux événements, mises en
+//        relation, messages et notifications ;
+//      • les notifications de l'équipe.
+//    Conservés : comptes de l'équipe, catalogue, espaces, événements, experts
+//    (un compte membre rattaché à une fiche expert est gardé), contenu du site.
+//    La numérotation des devis / factures continue (DocumentSequence intact)
+//    pour ne jamais réutiliser un numéro déjà remis à un client.
+//    Les fichiers déposés (avatars, pièces d'identité, reçus) restent sur le
+//    disque dans uploads/ et private-uploads/.
 
 const prisma = new PrismaClient({ adapter: new PrismaMariaDb(env.databaseUrl) });
 
@@ -93,31 +85,39 @@ async function loadAll() {
       prisma.notification.findMany({ orderBy: { createdAt: 'asc' } }),
       prisma.user.findMany({
         where: { role: 'MEMBER' },
-        select: { id: true, displayName: true, email: true, phone: true, isActive: true, createdAt: true, company: { select: { name: true } } },
+        include: {
+          company: { select: { name: true } },
+          profile: { select: { firstName: true, lastName: true, memberType: true, companyName: true, jobTitle: true, city: true, website: true, linkedinUrl: true } },
+          expertProfile: { select: { id: true } },
+        },
         orderBy: { createdAt: 'asc' },
       }),
       prisma.user.findMany({ where: { role: { not: 'MEMBER' } }, select: { id: true, displayName: true, email: true, role: true } }),
     ]);
-  return { leads, activities, appointments, circuitChanges, quotes, invoices, serviceOrders, commissions, proofs, serviceRequests, contactMessages, notifications, members, staff };
+  const [subscriptions, bookings, payments, eventRegistrations, companies, profiles, connectionRequests] = await Promise.all([
+    prisma.subscription.findMany({ where: { user: { role: 'MEMBER' } }, include: { plan: { select: { name: true } } } }),
+    prisma.booking.findMany({ where: { user: { role: 'MEMBER' } }, include: { space: { select: { name: true } } } }),
+    prisma.payment.findMany({ where: { user: { role: 'MEMBER' } } }),
+    prisma.eventRegistration.findMany({ where: { user: { role: 'MEMBER' } } }),
+    prisma.company.findMany({ where: { owner: { role: 'MEMBER' } } }),
+    prisma.memberProfile.findMany({ where: { user: { role: 'MEMBER' } } }),
+    prisma.connectionRequest.findMany({ include: { messages: true } }),
+  ]);
+  return {
+    leads, activities, appointments, circuitChanges, quotes, invoices, serviceOrders, commissions, proofs, serviceRequests, contactMessages, notifications, members, staff,
+    subscriptions, bookings, payments, eventRegistrations, companies, profiles, connectionRequests,
+  };
 }
 
 type Data = Awaited<ReturnType<typeof loadAll>>;
 
 function planReset(data: Data) {
-  const keptInvoices = data.invoices.filter((i) => (KEPT_INVOICE as readonly string[]).includes(i.status));
-  const keptInvoiceIds = new Set(keptInvoices.map((i) => i.id));
-  const keptQuoteIds = new Set(keptInvoices.map((i) => i.quoteId).filter((id): id is string => !!id));
-  const keptLeadIds = new Set<string>([
-    ...data.leads.filter((l) => l.stage === 'PAID').map((l) => l.id),
-    ...keptInvoices.map((i) => i.leadId).filter((id): id is string => !!id),
-    ...data.quotes.filter((q) => keptQuoteIds.has(q.id)).map((q) => q.leadId),
-  ]);
-  const keptProofIds = new Set(
-    data.proofs
-      .filter((p) => p.status === 'ACCEPTED' && ((p.invoiceId && keptInvoiceIds.has(p.invoiceId)) || (p.quoteId && keptQuoteIds.has(p.quoteId))))
-      .map((p) => p.id),
-  );
-  return { keptInvoiceIds, keptQuoteIds, keptLeadIds, keptProofIds, keptInvoices };
+  // Plus rien n'est conservé côté CRM (décision du 29/11/2026). Seuls les
+  // comptes membres rattachés à une fiche expert restent (contenu du site).
+  const empty = new Set<string>();
+  const keptMembers = data.members.filter((m) => m.expertProfile);
+  const deletedMemberIds = data.members.filter((m) => !m.expertProfile).map((m) => m.id);
+  return { keptInvoiceIds: empty, keptQuoteIds: empty, keptLeadIds: empty, keptProofIds: empty, keptMembers, deletedMemberIds };
 }
 
 async function writeWorkbook(file: string, data: Data, plan: ReturnType<typeof planReset>) {
@@ -139,6 +139,8 @@ async function writeWorkbook(file: string, data: Data, plan: ReturnType<typeof p
   const kept = (yes: boolean) => (yes ? 'Conservé (payé)' : 'Supprimé');
 
   function sheet(name: string, columns: { header: string; key: string; width?: number }[], rows: Record<string, unknown>[]) {
+    // Tout est supprimé : la colonne « Après remise à zéro » n'apporte plus rien.
+    columns = columns.filter((c) => c.key !== 'kept');
     const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 1 }] });
     ws.columns = columns.map((c) => ({ ...c, width: c.width ?? 18 }));
     ws.addRows(rows);
@@ -146,7 +148,141 @@ async function writeWorkbook(file: string, data: Data, plan: ReturnType<typeof p
     header.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF001042' } };
     ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: columns.length } };
+    return ws;
   }
+
+  // --- Onglet 1 : Contacts à reprendre (une ligne par personne) ----------------
+  // Toutes les sources fusionnées et dédoublonnées par e-mail, sinon téléphone,
+  // sinon nom : l'Office Manager coche « À reprendre » et ressaisit.
+  type Contact = {
+    name: string; company: string; email: string; phone: string; city: string; job: string;
+    kinds: Set<string>; sources: Set<string>; stage: string; owner: string; paid: number; services: Set<string>;
+    refs: Set<string>; first: Date | null; last: Date | null; notes: string[];
+  };
+  const contacts = new Map<string, Contact>();
+  const digits = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '').replace(/^213/, '0');
+  const keyOf = (email?: string | null, phone?: string | null, name?: string | null) =>
+    email?.trim() ? `e:${email.trim().toLowerCase()}` : digits(phone).length >= 8 ? `p:${digits(phone)}` : `n:${(name ?? '').trim().toLowerCase()}`;
+  const touch = (c: Contact, date: Date | null | undefined) => {
+    if (!date) return;
+    if (!c.first || date < c.first) c.first = date;
+    if (!c.last || date > c.last) c.last = date;
+  };
+  function contact(input: { email?: string | null; phone?: string | null; name?: string | null; company?: string | null; kind: string; source?: string; date?: Date | null }) {
+    const key = keyOf(input.email, input.phone, input.name);
+    if (key === 'n:') return null;
+    let c = contacts.get(key);
+    if (!c) {
+      c = { name: '', company: '', email: '', phone: '', city: '', job: '', kinds: new Set(), sources: new Set(), stage: '', owner: '', paid: 0, services: new Set(), refs: new Set(), first: null, last: null, notes: [] };
+      contacts.set(key, c);
+    }
+    c.name ||= input.name?.trim() ?? '';
+    c.company ||= input.company?.trim() ?? '';
+    c.email ||= input.email?.trim() ?? '';
+    c.phone ||= input.phone?.trim() ?? '';
+    c.kinds.add(input.kind);
+    if (input.source) c.sources.add(input.source);
+    touch(c, input.date);
+    return c;
+  }
+  for (const m of data.members) {
+    const name = m.profile ? `${m.profile.firstName} ${m.profile.lastName}`.trim() : m.displayName ?? '';
+    const c = contact({ email: m.email, phone: m.phone, name, company: m.company?.name ?? m.profile?.companyName, kind: 'Membre inscrit', source: 'Inscription', date: m.createdAt });
+    if (!c) continue;
+    c.city ||= m.profile?.city ?? '';
+    c.job ||= m.profile?.jobTitle ?? '';
+  }
+  for (const l of data.leads) {
+    const c = contact({ email: l.email, phone: l.phone, name: l.contactName, company: l.companyName, kind: 'Prospect', source: l.channel ? CHANNEL_LABEL[l.channel] : l.pipeline ? PIPELINE_LABEL[l.pipeline] : undefined, date: l.createdAt });
+    if (!c) continue;
+    touch(c, l.updatedAt);
+    if (!c.stage || l.stage === 'PAID') c.stage = STAGE_LABEL[l.stage] ?? l.stage;
+    c.owner ||= staffName(l.assignedToId);
+    c.refs.add(l.reference);
+    if (l.title) c.notes.push(l.title);
+    if (l.notes) c.notes.push(l.notes);
+    if (l.lostReason) c.notes.push(`Perdu : ${l.lostReason}`);
+  }
+  for (const i of data.invoices) {
+    const c = contact({ email: i.customerEmail, phone: i.customerPhone, name: i.customerName, company: i.customerCompany, kind: i.status === 'PAID' ? 'Client payé' : 'Client (proforma)', date: i.createdAt });
+    if (!c) continue;
+    if (i.status === 'PAID') c.paid += Number(i.total);
+    const num = i.number ?? i.proformaNumber;
+    if (num) c.refs.add(num);
+  }
+  for (const o of data.serviceOrders) {
+    const member = o.userId ? data.members.find((m) => m.id === o.userId) : undefined;
+    if (!member) continue;
+    const c = contacts.get(keyOf(member.email, member.phone, member.displayName));
+    if (c) c.services.add(o.title);
+  }
+  for (const r of data.serviceRequests) {
+    const member = r.userId ? data.members.find((m) => m.id === r.userId) : undefined;
+    const c = contact({ email: r.guestEmail ?? member?.email, phone: r.guestPhone ?? member?.phone, name: r.guestName ?? member?.displayName, company: r.guestCompany, kind: 'Demande de devis du site', source: 'Site web', date: r.createdAt });
+    if (c && r.items.length) c.notes.push(`Demande : ${r.items.map((it) => it.title).join(', ')}`);
+  }
+  for (const msg of data.contactMessages) {
+    const c = contact({ email: msg.email, phone: msg.phone, name: msg.name, kind: 'Message de contact', source: 'Formulaire de contact', date: msg.createdAt });
+    if (c) c.notes.push(`Message${msg.subject ? ` « ${msg.subject} »` : ''} : ${msg.message.slice(0, 200)}`);
+  }
+
+  const rank = (c: Contact) => (c.paid > 0 ? 0 : c.kinds.has('Membre inscrit') ? 1 : c.kinds.has('Prospect') ? 2 : 3);
+  const rows = [...contacts.values()].sort((a, b) => rank(a) - rank(b) || (b.last?.getTime() ?? 0) - (a.last?.getTime() ?? 0));
+  const ws = sheet(
+    'Contacts à reprendre',
+    [
+      { header: 'À reprendre (oui / non)', key: 'todo', width: 14 },
+      { header: 'Commentaire Office Manager', key: 'comment', width: 30 },
+      { header: 'Nom', key: 'name', width: 26 },
+      { header: 'Entreprise', key: 'company', width: 24 },
+      { header: 'E-mail', key: 'email', width: 30 },
+      { header: 'Téléphone', key: 'phone', width: 16 },
+      { header: 'Ville', key: 'city', width: 14 },
+      { header: 'Fonction', key: 'job', width: 20 },
+      { header: 'Type', key: 'kinds', width: 26 },
+      { header: 'Origine', key: 'sources', width: 22 },
+      { header: 'Dernière étape', key: 'stage', width: 16 },
+      { header: 'Suivi par', key: 'owner', width: 20 },
+      { header: 'Total payé (DA)', key: 'paid', width: 14 },
+      { header: 'Services achetés', key: 'services', width: 36 },
+      { header: 'Références (prospect, factures)', key: 'refs', width: 28 },
+      { header: 'Premier contact', key: 'first', width: 18 },
+      { header: 'Dernier contact', key: 'last', width: 18 },
+      { header: 'Notes et demandes', key: 'notes', width: 70 },
+    ],
+    rows.map((c) => ({
+      todo: '',
+      comment: '',
+      name: c.name,
+      company: c.company,
+      email: c.email,
+      phone: c.phone,
+      city: c.city,
+      job: c.job,
+      kinds: [...c.kinds].join(', '),
+      sources: [...c.sources].join(', '),
+      stage: c.stage,
+      owner: c.owner,
+      paid: c.paid || null,
+      services: [...c.services].join(', '),
+      refs: [...c.refs].join(', '),
+      first: fmtDate(c.first),
+      last: fmtDate(c.last),
+      notes: [...new Set(c.notes)].join(' | '),
+    })),
+  );
+  // Liste déroulante oui / non et colonnes à remplir mises en évidence.
+  for (let row = 2; row <= rows.length + 1; row++) {
+    const todo = ws.getCell(row, 1);
+    todo.dataValidation = { type: 'list', allowBlank: true, formulae: ['"oui,non"'] };
+    todo.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE9E6' } };
+    ws.getCell(row, 2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE9E6' } };
+    ws.getCell(row, 18).alignment = { wrapText: true, vertical: 'top' };
+  }
+  ws.getColumn('paid').numFmt = '#,##0';
+  ws.views = [{ state: 'frozen', xSplit: 3, ySplit: 1 }];
+  ws.getRow(1).getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD44835' } };
+  ws.getRow(1).getCell(2).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD44835' } };
 
   sheet(
     'Clients et prospects',
@@ -203,19 +339,33 @@ async function writeWorkbook(file: string, data: Data, plan: ReturnType<typeof p
       { header: 'Nom', key: 'name', width: 26 },
       { header: 'E-mail', key: 'email', width: 30 },
       { header: 'Téléphone', key: 'phone', width: 16 },
+      { header: 'Type', key: 'type', width: 14 },
       { header: 'Entreprise', key: 'company', width: 24 },
+      { header: 'Fonction', key: 'job', width: 20 },
+      { header: 'Ville', key: 'city', width: 14 },
+      { header: 'Site web', key: 'website', width: 24 },
+      { header: 'LinkedIn', key: 'linkedin', width: 24 },
       { header: 'Actif', key: 'active', width: 8 },
       { header: 'Inscrit le', key: 'created', width: 18 },
+      { header: 'Abonnements', key: 'subs', width: 30 },
       { header: 'Prospect lié', key: 'lead', width: 14 },
+      { header: 'Compte', key: 'account', width: 22 },
     ],
     data.members.map((m) => ({
-      name: m.displayName ?? '',
+      name: m.profile ? `${m.profile.firstName} ${m.profile.lastName}`.trim() : m.displayName ?? '',
       email: m.email,
       phone: m.phone ?? '',
-      company: m.company?.name ?? '',
+      type: m.profile?.memberType ?? '',
+      company: m.company?.name ?? m.profile?.companyName ?? '',
+      job: m.profile?.jobTitle ?? '',
+      city: m.profile?.city ?? '',
+      website: m.profile?.website ?? '',
+      linkedin: m.profile?.linkedinUrl ?? '',
       active: m.isActive ? 'oui' : 'non',
       created: fmtDate(m.createdAt),
+      subs: data.subscriptions.filter((sub) => sub.userId === m.id).map((sub) => `${sub.plan.name} (${sub.status}, jusqu’au ${fmtDate(sub.endDate)})`).join(', '),
       lead: data.leads.filter((l) => l.userId === m.id).map((l) => l.reference).join(', '),
+      account: m.expertProfile ? 'Conservé (fiche expert)' : 'Supprimé',
     })),
   );
 
@@ -437,58 +587,41 @@ async function writeWorkbook(file: string, data: Data, plan: ReturnType<typeof p
 }
 
 async function reset(data: Data, plan: ReturnType<typeof planReset>) {
-  const keptLeads = [...plan.keptLeadIds];
-  const keptQuotes = [...plan.keptQuoteIds];
-  const keptInvoices = [...plan.keptInvoiceIds];
-  const keptProofs = [...plan.keptProofIds];
+  const memberIds = plan.deletedMemberIds;
   const staffIds = data.staff.map((s) => s.id);
-  const memberIds = data.members.map((m) => m.id);
 
   return prisma.$transaction(
     async (tx) => {
       const counts: Record<string, number> = {};
-      // Ordre : les dépendants d'abord (les suppressions en cascade couvrent
-      // lignes, tâches, journal, agenda et changements de suivi).
-      counts['Commissions'] = (await tx.commission.deleteMany({ where: { invoiceId: { notIn: keptInvoices } } })).count;
-      counts['Reçus de paiement'] = (await tx.paymentProof.deleteMany({ where: { id: { notIn: keptProofs } } })).count;
-      counts['Services lancés (non payés)'] = (await tx.serviceOrder.deleteMany({ where: { invoiceId: { notIn: keptInvoices } } })).count;
-      counts['Proformas / factures non payées'] = (await tx.invoice.deleteMany({ where: { id: { notIn: keptInvoices } } })).count;
-      counts['Devis non payés'] = (await tx.quote.deleteMany({ where: { id: { notIn: keptQuotes } } })).count;
-      counts['Prospects'] = (await tx.lead.deleteMany({ where: { id: { notIn: keptLeads } } })).count;
-      // Prospects conservés : dossier clos « Payé », plus aucune tâche ouverte.
-      counts['Tâches ouvertes des clients payés'] = (
-        await tx.appointment.deleteMany({ where: { leadId: { in: keptLeads }, status: 'SCHEDULED' } })
-      ).count;
-      for (const id of keptLeads) {
-        const lead = data.leads.find((l) => l.id === id)!;
-        const lastPaid = data.invoices
-          .filter((i) => i.leadId === id && i.paidAt)
-          .map((i) => i.paidAt!.getTime())
-          .sort((a, b) => b - a)[0];
-        await tx.lead.update({
-          where: { id },
-          data: {
-            stage: 'PAID',
-            wonAt: lead.wonAt ?? (lastPaid ? new Date(lastPaid) : new Date()),
-            nextActionAt: null,
-            lostAt: null,
-            lostReason: null,
-          },
-        });
-      }
-      counts['Demandes de devis du site'] = (
-        await tx.serviceRequest.deleteMany({ where: { OR: [{ lead: null }, { lead: { id: { notIn: keptLeads } } }] } })
-      ).count;
-      counts['Messages de contact'] = (
-        await tx.contactMessage.deleteMany({ where: { OR: [{ lead: null }, { lead: { id: { notIn: keptLeads } } }] } })
-      ).count;
-      counts['Notifications de l’équipe'] = (await tx.notification.deleteMany({ where: { userId: { in: staffIds } } })).count;
-      counts['Notifications CRM des membres'] = (
-        await tx.notification.deleteMany({ where: { userId: { in: memberIds }, type: { in: MEMBER_CRM_NOTIFICATIONS } } })
-      ).count;
+      const count = async (label: string, run: Promise<{ count: number }>) => {
+        counts[label] = (counts[label] ?? 0) + (await run).count;
+      };
+      // Circuit commercial (les dépendants d'abord ; lignes, tâches, journal,
+      // agenda et changements de suivi partent en cascade).
+      await count('Commissions', tx.commission.deleteMany({}));
+      await count('Reçus de paiement', tx.paymentProof.deleteMany({}));
+      await count('Documents remis aux membres', tx.memberDocument.deleteMany({ where: { userId: { in: memberIds } } }));
+      await count('Services lancés', tx.serviceOrder.deleteMany({}));
+      await count('Proformas et factures', tx.invoice.deleteMany({}));
+      await count('Devis', tx.quote.deleteMany({}));
+      await count('Prospects', tx.lead.deleteMany({}));
+      await count('Demandes de devis du site', tx.serviceRequest.deleteMany({}));
+      await count('Messages de contact', tx.contactMessage.deleteMany({}));
+
+      // Comptes membres et tout ce qui leur est rattaché sans suppression en cascade.
+      await count('Paiements', tx.payment.deleteMany({ where: { userId: { in: memberIds } } }));
+      await count('Réservations', tx.booking.deleteMany({ where: { userId: { in: memberIds } } }));
+      await count('Abonnements', tx.subscription.deleteMany({ where: { userId: { in: memberIds } } }));
+      await count('Inscriptions aux événements', tx.eventRegistration.deleteMany({ where: { userId: { in: memberIds } } }));
+      await count('Suggestions de mise en relation', tx.connectionSuggestion.deleteMany({ where: { OR: [{ userId: { in: memberIds } }, { suggestedUserId: { in: memberIds } }] } }));
+      await count('Mises en relation', tx.connectionRequest.deleteMany({ where: { OR: [{ fromUserId: { in: memberIds } }, { toUserId: { in: memberIds } }] } }));
+      await count('Notifications', tx.notification.deleteMany({ where: { userId: { in: [...memberIds, ...staffIds] } } }));
+      await tx.user.updateMany({ where: { id: { in: memberIds } }, data: { companyId: null } });
+      await count('Entreprises', tx.company.deleteMany({ where: { ownerId: { in: memberIds } } }));
+      await count('Comptes membres', tx.user.deleteMany({ where: { id: { in: memberIds }, role: 'MEMBER' } }));
       return counts;
     },
-    { timeout: 120_000, maxWait: 30_000 },
+    { timeout: 180_000, maxWait: 30_000 },
   );
 }
 
@@ -507,13 +640,15 @@ async function main() {
   await writeWorkbook(path.join(dir, 'crm.xlsx'), data, plan);
   console.log('   • crm.xlsx : ok');
 
-  console.log('\n2/3 Ce qui est conservé (payé) :');
-  console.log(`   • ${plan.keptInvoiceIds.size} facture(s) payée(s), ${plan.keptQuoteIds.size} devis, ${plan.keptLeadIds.size} client(s), ${plan.keptProofIds.size} reçu(s)`);
+  console.log('\n2/3 Ce qui est conservé :');
+  console.log('   • comptes de l’équipe, catalogue, espaces, événements, experts, numérotation des documents');
+  if (plan.keptMembers.length) console.log(`   • ${plan.keptMembers.length} compte(s) membre rattaché(s) à une fiche expert`);
 
   console.log('\n3/3 Remise à zéro…');
   const counts = await reset(data, plan);
   for (const [label, count] of Object.entries(counts)) console.log(`   • ${label} supprimé(e)s : ${count}`);
-  console.log('\nTerminé. Le CRM repart à zéro ; la numérotation des devis et factures continue.\n');
+  console.log('\nTerminé. Le CRM et les clients repartent à zéro ; la numérotation des devis et factures continue.');
+  console.log('Classeur pour l’Office Manager : crm.xlsx, onglet « Contacts à reprendre ».\n');
 }
 
 main()
