@@ -35,7 +35,10 @@ function splitName(contactName: string) {
  * e-mail, ou un nouveau compte (accès envoyés par e-mail). Sans e-mail sur la
  * fiche, rien n'est créé : l'équipe complète la fiche.
  */
-export async function ensureMemberAccount(leadId: string): Promise<string | null> {
+export async function ensureMemberAccount(
+  leadId: string,
+  options: { intro?: string } = {},
+): Promise<string | null> {
   const lead = await prisma.lead.findUnique({ where: { id: leadId } });
   if (!lead) return null;
   if (lead.userId) return lead.userId;
@@ -74,7 +77,7 @@ export async function ensureMemberAccount(leadId: string): Promise<string | null
     password,
     loginPath: '/login',
     subject: 'IN NETWORK — Votre espace membre',
-    intro: 'Votre paiement est confirmé : votre espace membre IN NETWORK est ouvert. Vous y suivez vos services, vos documents et vos échéances.',
+    intro: options.intro ?? 'Votre paiement est confirmé : votre espace membre IN NETWORK est ouvert. Vous y suivez vos services, vos documents et vos échéances.',
   });
   return user.id;
 }
@@ -102,7 +105,8 @@ function welcomeKitHtml(firstName: string, referentName: string | null) {
  * Active le membre à son paiement. Idempotent : le kit de bienvenue et les
  * check-ins ne partent qu'à la première activation.
  */
-export async function activateMember(userId: string, leadId: string, actorId: string | null) {
+export async function activateMember(userId: string, leadId: string, actorId: string | null, options: { welcome?: boolean } = {}) {
+  const welcome = options.welcome ?? true;
   const [user, lead] = await Promise.all([
     prisma.user.findUnique({ where: { id: userId }, select: { referentId: true, email: true, profile: { select: { firstName: true, isPublic: true } } } }),
     prisma.lead.findUnique({ where: { id: leadId }, select: { assignedToId: true, assignedTo: { select: { role: true } } } }),
@@ -118,8 +122,18 @@ export async function activateMember(userId: string, leadId: string, actorId: st
   }
   const referent = referentId ? await prisma.user.findUnique({ where: { id: referentId }, select: STAFF_SELECT }) : null;
 
-  if (user.profile) await approveAccount(userId, actorId ?? referentId ?? userId, { silent: firstActivation });
+  if (user.profile) await approveAccount(userId, actorId ?? referentId ?? userId, { silent: firstActivation || !welcome });
   if (!firstActivation) return;
+
+  // Client existant repris (cf. existingClient.service.ts) : il connaît déjà la
+  // maison, ses accès lui suffisent — ni kit de bienvenue ni check-ins.
+  if (!welcome) {
+    if (referent) {
+      await logActivity(leadId, { content: `Membre activé — référent : ${staffName(referent)}.`, authorId: actorId });
+      await notifyUsers([userId], 'referent_assigned', 'Votre référent', `${staffName(referent)} est votre interlocuteur IN NETWORK.`, '/dashboard');
+    }
+    return;
+  }
 
   if (referent) {
     await logActivity(leadId, { content: `Membre activé — référent : ${staffName(referent)}. Kit de bienvenue envoyé.`, authorId: actorId });

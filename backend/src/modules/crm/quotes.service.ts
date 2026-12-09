@@ -6,7 +6,7 @@ import { ApiError } from '../../utils/apiResponse';
 import { getSettings } from '../settings/settings.service';
 import { discountLabel, renderDocumentPdf, type PdfDocumentInput } from './documentPdf';
 import { advanceStageTo, logActivity, scheduleTask } from './leads.service';
-import { DEFAULT_VAT_RATE, computeTotals, formatAmount, netLineAmount, round2, type DocDiscount } from './money';
+import { computeTotals, formatAmount, netLineAmount, round2, taxSuffix, vatRateFor, type DocDiscount } from './money';
 import { lockLinesToCatalogue } from './catalogueLines';
 import { nextNumber } from './numbering';
 import { assertLeadAccess, leadScopeWhere, type StaffScope } from './scope';
@@ -49,7 +49,7 @@ export const storedLines = (lines: { description: string; quantity: unknown; uni
 
 const QUOTE_INCLUDE = {
   lines: { orderBy: { position: 'asc' } },
-  lead: { select: { id: true, reference: true, title: true, contactName: true, companyName: true, email: true, phone: true, assignedToId: true, circuit: true, channel: true, userId: true } },
+  lead: { select: { id: true, reference: true, title: true, contactName: true, companyName: true, email: true, phone: true, assignedToId: true, circuit: true, channel: true, userId: true, vatExempt: true } },
   createdBy: { select: STAFF_SELECT },
   approvedBy: { select: STAFF_SELECT },
   invoices: { select: { id: true, number: true, proformaNumber: true, status: true } },
@@ -231,7 +231,9 @@ export async function createQuote(input: { leadId: string; templateId?: string; 
   }
 
   lines = await lockLinesToCatalogue(lines, scope);
-  const totals = computeTotals(lines, DEFAULT_VAT_RATE);
+  // Client non assujetti à la TVA : devis sans TVA.
+  const vatRate = vatRateFor(lead.vatExempt);
+  const totals = computeTotals(lines, vatRate);
   const validUntil = new Date(Date.now() + validityDays * 24 * 3600 * 1000);
   const quote = await prisma.quote.create({
     data: {
@@ -239,7 +241,7 @@ export async function createQuote(input: { leadId: string; templateId?: string; 
       leadId: lead.id,
       validUntil,
       notes,
-      vatRate: DEFAULT_VAT_RATE,
+      vatRate,
       subtotal: totals.subtotal,
       discountAmount: totals.discountAmount,
       total: totals.total,
@@ -312,6 +314,7 @@ export async function quotePdf(id: string) {
     customer: { name: quote.lead.contactName, company: quote.lead.companyName, email: quote.lead.email, phone: quote.lead.phone },
     lines: storedLines(quote.lines),
     vatRate: Number(quote.vatRate),
+    vatExempt: quote.lead.vatExempt && Number(quote.vatRate) === 0,
     subtotal: Number(quote.subtotal),
     discountLabel: discountLabel(quote),
     vatAmount: Number(quote.total) - Number(quote.subtotal),
@@ -345,7 +348,7 @@ function quoteEmailHtml(quote: Awaited<ReturnType<typeof getQuote>>) {
     `<p>Bonjour ${escapeHtml(quote.lead.contactName)},</p>`,
     `<p>Suite à nos échanges, vous trouverez ci-joint notre devis <strong>${quote.number}</strong>.</p>`,
     `<table style="border-collapse:collapse;font-size:14px">${rows}</table>`,
-    `<p><strong>Total TTC : ${formatAmount(Number(quote.total))}</strong>${quote.validUntil ? ` — valable jusqu’au ${quote.validUntil.toLocaleDateString('fr-FR')}` : ''}.</p>`,
+    `<p><strong>Total ${taxSuffix(quote.vatRate)} : ${formatAmount(Number(quote.total))}</strong>${quote.validUntil ? ` — valable jusqu’au ${quote.validUntil.toLocaleDateString('fr-FR')}` : ''}.</p>`,
     quote.lead.userId
       ? '<p>Vous pouvez le confirmer en un clic depuis votre espace IN NETWORK, rubrique « Devis et factures ».</p>'
       : '<p>Pour le confirmer, il vous suffit de répondre à ce message.</p>',
@@ -544,7 +547,7 @@ export async function sendQuote(id: string, actorId: string | null) {
     authorId: actorId,
   });
   if (quote.lead.userId) {
-    await notifyUsers([quote.lead.userId], 'quote_received', 'Nouveau devis', `Votre devis ${quote.number} (${formatAmount(Number(quote.total))} TTC) est disponible.`, '/dashboard/documents');
+    await notifyUsers([quote.lead.userId], 'quote_received', 'Nouveau devis', `Votre devis ${quote.number} (${formatAmount(Number(quote.total))} ${taxSuffix(quote.vatRate)}) est disponible.`, '/dashboard/documents');
   }
   return { quote: await getQuote(id), emailed, emailError };
 }
@@ -575,7 +578,7 @@ export async function decideQuote(id: string, decision: 'ACCEPTED' | 'REJECTED',
     await scheduleTask(quote.leadId, {
       startAt: new Date(),
       assigneeId: omId,
-      notes: `Appeler ${lead?.contactName ?? 'le client'} pour organiser le paiement du devis ${quote.number} (${formatAmount(Number(quote.total))} TTC) et lui envoyer la facture proforma.`,
+      notes: `Appeler ${lead?.contactName ?? 'le client'} pour organiser le paiement du devis ${quote.number} (${formatAmount(Number(quote.total))} ${taxSuffix(quote.vatRate)}) et lui envoyer la proforma.`,
     });
     if (omId) {
       await notifyUsers([omId], 'quote_accepted', 'Devis confirmé : paiement à organiser', `${quote.number} — ${lead?.contactName} : appelez le client et envoyez la proforma.`, `/admin/crm/leads/${quote.leadId}`);

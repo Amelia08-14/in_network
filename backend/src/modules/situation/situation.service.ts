@@ -120,7 +120,7 @@ export async function getSituation(userId: string) {
       notes: q.notes,
       lines: q.lines.map((l) => ({ id: l.id, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, discountRate: l.discountRate })),
     })),
-    invoices: invoices.map((i) => ({ id: i.id, number: i.number, proformaNumber: i.proformaNumber, status: i.status, total: i.total, dueDate: i.dueDate, paidAt: i.paidAt })),
+    invoices: invoices.map((i) => ({ id: i.id, number: i.number, proformaNumber: i.proformaNumber, status: i.status, total: i.total, vatRate: i.vatRate, voucher: i.voucher, dueDate: i.dueDate, paidAt: i.paidAt })),
     proofs,
     // Coordonnées de règlement : uniquement si l'entreprise les a renseignées (jamais inventées).
     paymentInstructions: { holder: env.company.name, rib: env.company.rib || null },

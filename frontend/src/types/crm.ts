@@ -123,6 +123,8 @@ export interface LeadQualification {
 
 export interface LeadDetail extends Omit<LeadListItem, '_count' | 'user'> {
   stageLabel: string;
+  /** Client non assujetti à la TVA : documents sans TVA, bon au paiement. */
+  vatExempt: boolean;
   notes: string | null;
   qualification: LeadQualification | null;
   qualifiedAt: string | null;
@@ -143,7 +145,7 @@ export interface LeadDetail extends Omit<LeadListItem, '_count' | 'user'> {
   activities: LeadActivity[];
   appointments: Appointment[];
   quotes: { id: string; number: string; status: QuoteStatus; total: string; validUntil: string | null; createdAt: string }[];
-  invoices: { id: string; number: string | null; proformaNumber: string | null; status: InvoiceStatus; total: string; dueDate: string | null; createdAt: string }[];
+  invoices: { id: string; number: string | null; proformaNumber: string | null; status: InvoiceStatus; total: string; dueDate: string | null; createdAt: string; voucher: boolean }[];
   serviceOrders: { id: string; title: string; status: OrderStatus; pole: DeliveryPole; expiresAt: string | null }[];
 }
 
@@ -200,7 +202,7 @@ export interface QuoteDetail extends QuoteListItem, DocDiscountFields {
   confirmedVia: 'PLATFORM' | 'EMAIL' | null;
   lines: DocLine[];
   invoices: { id: string; number: string | null; proformaNumber: string | null; status: InvoiceStatus }[];
-  lead: QuoteListItem['lead'] & { email: string | null; phone: string | null; userId: string | null };
+  lead: QuoteListItem['lead'] & { email: string | null; phone: string | null; userId: string | null; vatExempt?: boolean };
   approval: ApprovalCheck | null;
 }
 
@@ -226,6 +228,8 @@ export interface InvoiceListItem {
   dueDate: string | null;
   paidAt: string | null;
   createdAt: string;
+  /** Bon (client non assujetti à la TVA) au lieu d'une facture. */
+  voucher: boolean;
   lead: { id: string; reference: string; circuit?: LeadCircuit | null } | null;
 }
 
@@ -269,8 +273,9 @@ export interface OrderListItem {
   readyAt: string | null;
   createdAt: string;
   tasks: { isDone: boolean }[];
-  invoice: { number: string | null; proformaNumber: string | null; customerName: string; customerCompany: string | null };
-  lead: { id: string; reference: string } | null;
+  /** null : service repris d'un client existant, sans facture sur la plateforme. */
+  invoice: { number: string | null; proformaNumber: string | null; customerName: string; customerCompany: string | null; voucher?: boolean } | null;
+  lead: { id: string; reference: string; contactName?: string; companyName?: string | null } | null;
   assignedTo: StaffUser | null;
   user: { id: string; email: string; profile: { firstName: string; lastName: string } | null } | null;
   renewedBy: { id: string } | null;
@@ -309,8 +314,9 @@ export interface OrderDetail {
   adjustmentNote: string | null;
   notes: string | null;
   tasks: OrderTask[];
-  invoice: { id: string; number: string | null; proformaNumber: string | null; customerName: string; customerCompany: string | null; total: string };
-  lead: { id: string; reference: string; title: string; kind: LeadKind } | null;
+  /** null : service repris d'un client existant, sans facture sur la plateforme. */
+  invoice: { id: string; number: string | null; proformaNumber: string | null; customerName: string; customerCompany: string | null; total: string; voucher?: boolean } | null;
+  lead: { id: string; reference: string; title: string; kind: LeadKind; contactName?: string; companyName?: string | null } | null;
   assignedTo: StaffUser | null;
   validatedBy: StaffUser | null;
   user: { id: string; email: string; referentId: string | null; profile: { firstName: string; lastName: string } | null } | null;

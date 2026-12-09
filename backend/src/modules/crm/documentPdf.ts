@@ -16,8 +16,14 @@ export interface PdfLine {
 }
 
 export interface PdfDocumentInput {
-  /** PROFORMA = facture proforma à régler (processus v1.3) ; INVOICE = facture définitive. */
-  kind: 'QUOTE' | 'PROFORMA' | 'INVOICE';
+  /**
+   * PROFORMA = facture proforma à régler (processus v1.3) ; INVOICE = facture
+   * définitive ; VOUCHER = bon remis au paiement à un client non assujetti à
+   * la TVA, à la place de la facture.
+   */
+  kind: 'QUOTE' | 'PROFORMA' | 'INVOICE' | 'VOUCHER';
+  /** Client non assujetti à la TVA : aucune ligne TVA, montants hors taxes. */
+  vatExempt?: boolean;
   number: string;
   /** Date d'émission (facture) ou de création (devis). */
   date: Date;
@@ -69,7 +75,17 @@ export function renderDocumentPdf(input: PdfDocumentInput): Promise<Buffer> {
     const pageWidth = doc.page.width;
     const contentWidth = pageWidth - MARGIN * 2;
     const isInvoice = input.kind !== 'QUOTE';
-    const title = input.kind === 'INVOICE' ? 'FACTURE' : input.kind === 'PROFORMA' ? 'FACTURE PROFORMA' : 'DEVIS';
+    const vatExempt = Boolean(input.vatExempt);
+    const title =
+      input.kind === 'INVOICE'
+        ? 'FACTURE'
+        : input.kind === 'VOUCHER'
+          ? 'BON'
+          : input.kind === 'PROFORMA'
+            ? vatExempt
+              ? 'PROFORMA'
+              : 'FACTURE PROFORMA'
+            : 'DEVIS';
 
     // --- En-tête : émetteur (gauche) / titre + numéro (droite)
     // Logo officiel (assets/logo-in-network.png, 1400×759) ; repli sur le nom seul s'il manque.
@@ -103,7 +119,7 @@ export function renderDocumentPdf(input: PdfDocumentInput): Promise<Buffer> {
     // --- Client
     let y = Math.max(doc.y, issuerBottom, MARGIN + 80) + 24;
     doc.moveTo(MARGIN, y - 10).lineTo(pageWidth - MARGIN, y - 10).strokeColor(LINE).lineWidth(0.8).stroke();
-    doc.font('Helvetica-Bold').fontSize(8).fillColor(MUTED).text(isInvoice ? 'FACTURÉ À' : 'DESTINATAIRE', MARGIN, y);
+    doc.font('Helvetica-Bold').fontSize(8).fillColor(MUTED).text(input.kind === 'INVOICE' ? 'FACTURÉ À' : input.kind === 'VOUCHER' ? 'CLIENT' : 'DESTINATAIRE', MARGIN, y);
     doc.font('Helvetica-Bold').fontSize(11).fillColor(INK).text(input.customer.company || input.customer.name, MARGIN, y + 13, { width: contentWidth * 0.6 });
     doc.font('Helvetica').fontSize(9).fillColor(MUTED);
     if (input.customer.company) doc.text(`À l’attention de ${input.customer.name}`);
@@ -185,17 +201,31 @@ export function renderDocumentPdf(input: PdfDocumentInput): Promise<Buffer> {
     } else {
       row('Total HT', formatAmount(input.subtotal));
     }
-    row(`TVA (${String(input.vatRate).replace('.', ',')} %)`, formatAmount(input.vatAmount));
+    // Client non assujetti : pas de ligne TVA, le total est le montant HT.
+    if (!vatExempt) row(`TVA (${String(input.vatRate).replace('.', ',')} %)`, formatAmount(input.vatAmount));
     doc.moveTo(boxX, y - 2).lineTo(pageWidth - MARGIN, y - 2).strokeColor(INK).lineWidth(1).stroke();
     y += 4;
-    row('Total TTC', formatAmount(input.total), true);
+    row(vatExempt ? 'Total à payer' : 'Total TTC', formatAmount(input.total), true);
 
     // --- Montant en lettres, paiement, notes
     y += 8;
     doc.font('Helvetica-Oblique').fontSize(9).fillColor(MUTED);
-    const words = `${isInvoice ? 'Arrêtée la présente facture' : 'Arrêté le présent devis'} à la somme de : ${amountInWords(input.total)} (TTC).`;
+    const subject =
+      input.kind === 'QUOTE'
+        ? 'Arrêté le présent devis'
+        : input.kind === 'VOUCHER'
+          ? 'Arrêté le présent bon'
+          : input.kind === 'PROFORMA' && vatExempt
+            ? 'Arrêtée la présente proforma'
+            : 'Arrêtée la présente facture';
+    const words = `${subject} à la somme de : ${amountInWords(input.total)} (${vatExempt ? 'hors taxes' : 'TTC'}).`;
     doc.text(words, MARGIN, y, { width: contentWidth });
-    y = doc.y + 10;
+    y = doc.y + 4;
+    if (vatExempt) {
+      doc.font('Helvetica').fontSize(9).fillColor(MUTED).text('Client non assujetti à la TVA : montants hors taxes, TVA non applicable.', MARGIN, y, { width: contentWidth });
+      y = doc.y + 4;
+    }
+    y += 6;
 
     doc.font('Helvetica').fontSize(9).fillColor(MUTED);
     if (input.paymentInfo) {

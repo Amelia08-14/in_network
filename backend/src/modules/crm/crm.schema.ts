@@ -49,7 +49,36 @@ export const leadBodySchema = z.object({
   nextActionAt: nullableDate.optional(),
 });
 // Le circuit et les intervenants changent par les actions dédiées (aiguillage, attribution, passerelle).
-export const leadPatchSchema = leadBodySchema.omit({ circuit: true, assignedToId: true }).partial();
+export const leadPatchSchema = leadBodySchema
+  .omit({ circuit: true, assignedToId: true })
+  .partial()
+  // Client non assujetti à la TVA : devis et proformas sans TVA, bon au paiement.
+  .extend({ vatExempt: z.boolean().optional() });
+
+// Client existant enregistré directement (sans devis ni facture), cf. existingClient.service.ts.
+export const existingClientBodySchema = z.object({
+  clientSince: z.coerce.date({ errorMap: () => ({ message: 'Indiquez depuis quand il est client' }) }),
+  vatExempt: z.boolean().default(false),
+  createAccount: z.boolean().default(true),
+  history: text(5000).optional(),
+  services: z
+    .array(
+      z.object({
+        description: z.string().trim().min(1, 'Chaque service doit avoir un libellé').max(500),
+        serviceId: z.string().nullish(),
+        planId: z.string().nullish(),
+        spaceId: z.string().nullish(),
+        tierLabel: z.string().nullish(),
+        quantity: z.coerce.number().positive().max(1000).optional(),
+        amount: amount.optional(),
+        startsAt: z.coerce.date({ errorMap: () => ({ message: 'Indiquez la date de début de chaque service' }) }),
+        expiresAt: nullableDate.optional(),
+        state: z.enum(['ACTIVE', 'IN_PROGRESS']).default('ACTIVE'),
+      }),
+    )
+    .max(30)
+    .default([]),
+});
 
 export const leadListQuerySchema = z.object({
   stage: z.nativeEnum(LeadStage).optional(),

@@ -190,6 +190,17 @@ export const INVOICE_STATUS: Record<InvoiceStatus, { label: string; tone: Tone }
 /** Numéro affiché : la facture définitive (FA-…) dès le paiement, la proforma (PF-…) avant. */
 export const invoiceNumber = (invoice: { number: string | null; proformaNumber?: string | null }) => invoice.number ?? invoice.proformaNumber ?? 'Brouillon';
 
+/**
+ * Nature du document : « Facture proforma » puis « Facture » ; pour un client
+ * non assujetti à la TVA (voucher), « Proforma » puis « Bon ».
+ */
+export const invoiceKind = (invoice: { number: string | null; voucher?: boolean }) =>
+  invoice.number ? (invoice.voucher ? 'Bon' : 'Facture') : invoice.voucher ? 'Proforma' : 'Facture proforma';
+
+/** Libellé du statut, accordé au masculin pour un bon. */
+export const invoiceStatusLabel = (status: InvoiceStatus, voucher?: boolean) =>
+  voucher && (status === 'PAID' || status === 'CANCELLED' || status === 'REFUNDED') ? INVOICE_STATUS[status].label.replace(/ée$/, 'é') : INVOICE_STATUS[status].label;
+
 export const ORDER_STATUS: Record<OrderStatus, { label: string; tone: Tone }> = {
   TO_START: { label: 'À lancer', tone: 'amber' },
   IN_PROGRESS: { label: 'Activation en cours', tone: 'blue' },

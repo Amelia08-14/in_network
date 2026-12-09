@@ -15,7 +15,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { LineItemsEditor } from '@/components/admin/LineItemsEditor';
 import { errorMessage, Field, InvoiceBadge, OrderBadge, Pill, useCrmAccess } from '@/components/admin/crm-ui';
 import { api } from '@/lib/admin-api';
-import { dateFr, DIASPORA_CHANNELS, INVOICE_STATUS, invoiceNumber, money, openAdminPdf, PAYMENT_LABEL, toInputDate, type DocDiscountInput } from '@/lib/crm';
+import { dateFr, DIASPORA_CHANNELS, INVOICE_STATUS, invoiceKind, invoiceNumber, money, openAdminPdf, PAYMENT_LABEL, toInputDate, type DocDiscountInput } from '@/lib/crm';
 import { HUE_ACCENT } from '@/lib/palette';
 import type { DocLine, InvoiceDetail, PaymentMethod } from '@/types/crm';
 
@@ -129,7 +129,7 @@ function InvoiceEditor({ invoice }: { invoice: InvoiceDetail }) {
   });
   const recordPayment = useMutation({
     mutationFn: () =>
-      api.post<{ data: { orders: unknown[] } }>(`/api/admin/invoices/${invoice.id}/payment`, {
+      api.post<{ data: { orders: unknown[]; invoice: InvoiceDetail } }>(`/api/admin/invoices/${invoice.id}/payment`, {
         method: pay.method,
         paidAt: pay.paidAt ? new Date(`${pay.paidAt}T12:00:00`).toISOString() : undefined,
         reference: pay.reference,
@@ -137,7 +137,7 @@ function InvoiceEditor({ invoice }: { invoice: InvoiceDetail }) {
     onSuccess: (r) => {
       setPayOpen(false);
       setError(null);
-      setNotice(`Paiement enregistré : facture définitive envoyée, espace du membre actif, ${r.orders.length} service${r.orders.length > 1 ? 's' : ''} ajouté${r.orders.length > 1 ? 's' : ''} à son panier.`);
+      setNotice(`Paiement enregistré : ${r.invoice.voucher ? `bon ${r.invoice.number}` : 'facture définitive'} envoyé${r.invoice.voucher ? '' : 'e'}, espace du membre actif, ${r.orders.length} service${r.orders.length > 1 ? 's' : ''} ajouté${r.orders.length > 1 ? 's' : ''} à son panier.`);
       refresh();
     },
     onError: fail,
@@ -174,13 +174,14 @@ function InvoiceEditor({ invoice }: { invoice: InvoiceDetail }) {
     <div className="space-y-6">
       <div>
         <Link href="/admin/factures" className="inline-flex items-center gap-1.5 text-sm text-ink-500 hover:text-ink-900">
-          <ArrowLeft className="h-4 w-4" /> Proformas et factures
+          <ArrowLeft className="h-4 w-4" /> Proformas, factures et bons
         </Link>
         <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-3">
-              <h1 className="font-heading text-2xl font-bold text-ink-900">{invoice.number ? `Facture ${invoice.number}` : invoice.proformaNumber ? `Proforma ${invoice.proformaNumber}` : 'Proforma (brouillon)'}</h1>
-              <InvoiceBadge status={invoice.status} />
+              <h1 className="font-heading text-2xl font-bold text-ink-900">{`${invoiceKind(invoice)} ${invoice.number ?? invoice.proformaNumber ?? '(brouillon)'}`}</h1>
+              <InvoiceBadge status={invoice.status} voucher={invoice.voucher} />
+              {invoice.voucher && <Pill tone="violet">Client non assujetti à la TVA</Pill>}
               {overdue && <Pill tone="red">En retard</Pill>}
             </div>
             <p className="mt-1 text-sm text-ink-500">
@@ -280,11 +281,18 @@ function InvoiceEditor({ invoice }: { invoice: InvoiceDetail }) {
               <Input id="i-due" type="date" disabled={!editable} value={form.dueDate} onChange={(e) => set({ dueDate: e.target.value })} />
               {editable && <p className="mt-1 text-xs text-ink-500">Par défaut : 30 jours après l’émission.</p>}
             </Field>
-            <Field label="TVA (%)" htmlFor="i-vat">
-              <Input id="i-vat" type="number" min="0" max="100" step="0.01" disabled={!editable} value={form.vatRate} onChange={(e) => set({ vatRate: e.target.value })} />
-            </Field>
+            {invoice.voucher ? (
+              <Field label="TVA" htmlFor="i-vat">
+                <Input id="i-vat" disabled value="Sans TVA (bon)" />
+                <p className="mt-1 text-xs text-ink-500">Client non assujetti : un bon BN-… est émis au paiement.</p>
+              </Field>
+            ) : (
+              <Field label="TVA (%)" htmlFor="i-vat">
+                <Input id="i-vat" type="number" min="0" max="100" step="0.01" disabled={!editable} value={form.vatRate} onChange={(e) => set({ vatRate: e.target.value })} />
+              </Field>
+            )}
           </div>
-          <LineItemsEditor lines={lines} onChange={setLines} vatRate={Number(form.vatRate) || 0} readOnly={!editable} discount={discount} onDiscountChange={setDiscount} catalogue locked={!access.direction} />
+          <LineItemsEditor lines={lines} onChange={setLines} vatRate={Number(form.vatRate) || 0} readOnly={!editable} discount={discount} onDiscountChange={setDiscount} catalogue locked={!access.direction} vatExempt={invoice.voucher} />
           <Field label="Notes (reprises sur le PDF)" htmlFor="i-notes">
             <Textarea id="i-notes" rows={2} disabled={!editable} value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
           </Field>
@@ -292,7 +300,7 @@ function InvoiceEditor({ invoice }: { invoice: InvoiceDetail }) {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-ink-900/8 pt-4">
               <label className="flex items-center gap-2 text-sm text-ink-700">
                 <input type="checkbox" checked={form.sendOnIssue} disabled={!form.customerEmail} onChange={(e) => set({ sendOnIssue: e.target.checked })} />
-                Envoyer la facture par email au client à l’émission
+                Envoyer la {invoice.voucher ? 'proforma' : 'facture'} par email au client à l’émission
                 {!form.customerEmail && <span className="text-xs text-ink-400">(pas d’adresse email)</span>}
               </label>
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => window.confirm('Supprimer ce brouillon ?') && remove.mutate()}>
@@ -384,7 +392,7 @@ function InvoiceEditor({ invoice }: { invoice: InvoiceDetail }) {
           </Field>
           {diaspora && <p className="text-xs text-ink-500">Client de la diaspora : le paiement se fait par virement.</p>}
           <p className="text-xs text-ink-500">
-            Le paiement attribue le numéro de facture définitive et l’envoie au client, active son espace membre (ou le crée et lui envoie ses accès), ajoute les services à son panier et calcule les commissions.
+            Le paiement attribue le numéro {invoice.voucher ? 'du bon (BN-…)' : 'de facture définitive'} et l’envoie au client, active son espace membre (ou le crée et lui envoie ses accès), ajoute les services à son panier et calcule les commissions.
           </p>
         </div>
       </Modal>

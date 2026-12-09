@@ -244,9 +244,10 @@ function QuoteEditor({ quote }: { quote: QuoteDetail }) {
             </Field>
             <Field label="TVA (%)" htmlFor="q-vat">
               <Input id="q-vat" type="number" min="0" max="100" step="0.01" disabled={!editable} value={vatRate} onChange={(e) => setVatRate(e.target.value)} />
+              {quote.lead.vatExempt && <p className="mt-1 text-xs text-ink-500">Client non assujetti à la TVA : devis sans TVA, bon au paiement.</p>}
             </Field>
           </div>
-          <LineItemsEditor lines={lines} onChange={setLines} vatRate={Number(vatRate) || 0} readOnly={!editable} discount={discount} onDiscountChange={setDiscount} catalogue locked={!access.direction} />
+          <LineItemsEditor lines={lines} onChange={setLines} vatRate={Number(vatRate) || 0} readOnly={!editable} discount={discount} onDiscountChange={setDiscount} catalogue locked={!access.direction} vatExempt={quote.lead.vatExempt && Number(vatRate) === 0} />
           <Field label="Notes et conditions (reprises sur le PDF)" htmlFor="q-notes">
             <Textarea id="q-notes" rows={3} disabled={!editable} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Modalités de paiement, délais, périmètre…" />
           </Field>

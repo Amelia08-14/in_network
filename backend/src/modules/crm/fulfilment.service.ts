@@ -65,7 +65,7 @@ export function memberServiceStatus(
 
 // Checklists par service du catalogue (slug) ; à défaut, la checklist du pôle.
 // Ce sont des points de contrôle internes, modifiables commande par commande.
-const CHECKLISTS: Record<string, string[]> = {
+export const CHECKLISTS: Record<string, string[]> = {
   'formation-creation-entreprise': [
     "Fixer la date de l'atelier avec le client",
     'Envoyer la convocation',
@@ -89,7 +89,7 @@ const CREATION_STEPS = [
 ];
 const CREATION_TIER_STEPS: Record<string, number> = { essentiel: 4, avancé: 7, avance: 7, complet: 9 };
 
-function creationChecklist(tierLabel: string | null | undefined): string[] {
+export function creationChecklist(tierLabel: string | null | undefined): string[] {
   const key = (tierLabel ?? '').toLowerCase();
   const tier = Object.keys(CREATION_TIER_STEPS).find((name) => key.includes(name));
   return CREATION_STEPS.slice(0, tier ? CREATION_TIER_STEPS[tier] : CREATION_STEPS.length);
@@ -98,17 +98,17 @@ function creationChecklist(tierLabel: string | null | undefined): string[] {
 // Solutions IN Group (décision du 23/10/2026) : pas d'accès des filiales à la
 // plateforme pour l'instant. L'Office Manager gère en interne la demande avec
 // la filiale concernée et tient l'avancement à jour pour le membre.
-const POLE_CHECKLIST: Record<DeliveryPole, string[]> = {
+export const POLE_CHECKLIST: Record<DeliveryPole, string[]> = {
   SPACES: ['Remettre les accès (badge, poste ou bureau)', 'Mettre en place le courrier / la domiciliation', 'Remettre l’attestation au membre (48 h)'],
   COMPANY_CREATION: ['Prendre contact avec le client', 'Constituer le dossier', 'Réaliser les démarches auprès des organismes', 'Remettre les documents officiels'],
   IN_GROUP: ['Transmettre la demande à la filiale', 'Obtenir la confirmation de la filiale (délai, interlocuteur)', 'Mettre en relation le membre', 'Confirmer le démarrage de la prestation'],
 };
-const PLAN_CHECKLIST = ['Faire signer le contrat', 'Remettre les accès au client', 'Accueillir le client dans l’espace'];
+export const PLAN_CHECKLIST = ['Faire signer le contrat', 'Remettre les accès au client', 'Accueillir le client dans l’espace'];
 
-const ORDER_INCLUDE = {
+export const ORDER_INCLUDE = {
   tasks: { orderBy: { position: 'asc' } },
-  invoice: { select: { id: true, number: true, proformaNumber: true, customerName: true, customerCompany: true, total: true } },
-  lead: { select: { id: true, reference: true, title: true, kind: true } },
+  invoice: { select: { id: true, number: true, proformaNumber: true, customerName: true, customerCompany: true, total: true, voucher: true } },
+  lead: { select: { id: true, reference: true, title: true, kind: true, contactName: true, companyName: true } },
   assignedTo: { select: STAFF_SELECT },
   validatedBy: { select: STAFF_SELECT },
   user: { select: { id: true, email: true, referentId: true, profile: { select: { firstName: true, lastName: true } } } },
@@ -119,13 +119,13 @@ const ORDER_INCLUDE = {
   documents: { select: { id: true, kind: true, title: true, fileName: true, createdAt: true }, orderBy: { createdAt: 'desc' } },
 } satisfies Prisma.ServiceOrderInclude;
 
-function addMonths(start: Date, months: number) {
+export function addMonths(start: Date, months: number) {
   const end = new Date(start);
   end.setMonth(end.getMonth() + months);
   return end;
 }
 
-function addPeriod(start: Date, cycle: PlanBillingCycle, count: number) {
+export function addPeriod(start: Date, cycle: PlanBillingCycle, count: number) {
   const end = new Date(start);
   if (cycle === 'MONTHLY') end.setMonth(end.getMonth() + count);
   else if (cycle === 'ANNUAL') end.setFullYear(end.getFullYear() + count);
@@ -138,7 +138,7 @@ function addPeriod(start: Date, cycle: PlanBillingCycle, count: number) {
  * Manager pour les espaces et pour les Solutions IN Group, qu'il traite en
  * interne avec la filiale concernée.
  */
-async function poleAssignee(pole: DeliveryPole, fallback: string | null, referentId: string | null) {
+export async function poleAssignee(pole: DeliveryPole, fallback: string | null, referentId: string | null) {
   if (pole === 'COMPANY_CREATION') {
     const support = await listStaffByRole('ADMIN_SUPPORT');
     if (support.length) return support[0].id;
@@ -325,8 +325,8 @@ export async function listOrders(
     },
     include: {
       tasks: { select: { isDone: true } },
-      invoice: { select: { number: true, proformaNumber: true, customerName: true, customerCompany: true } },
-      lead: { select: { id: true, reference: true } },
+      invoice: { select: { number: true, proformaNumber: true, customerName: true, customerCompany: true, voucher: true } },
+      lead: { select: { id: true, reference: true, contactName: true, companyName: true } },
       assignedTo: { select: STAFF_SELECT },
       user: { select: { id: true, email: true, profile: { select: { firstName: true, lastName: true } } } },
       renewedBy: { select: { id: true } },

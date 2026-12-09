@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IN NETWORK — Clients existants et bons (mode d’emploi Office Manager)</title>
+<style>
+  :root { --ink:#001042; --muted:#5F6886; --orange:#D44835; --line:#E2DCE8; --bg:#F7F4EF; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); line-height:1.55; }
+  main { max-width:980px; margin:0 auto; padding:40px 24px 80px; }
+  h1 { font-family:Georgia, 'Roboto Slab', serif; font-size:30px; margin:0 0 6px; }
+  h2 { font-family:Georgia, 'Roboto Slab', serif; font-size:22px; margin:48px 0 8px; padding-top:20px; border-top:2px solid var(--line); }
+  h3 { font-size:16px; margin:28px 0 6px; }
+  p, li { font-size:15px; }
+  .lead { color:var(--muted); margin:0 0 24px; }
+  .step { display:flex; gap:12px; align-items:baseline; }
+  .num { flex:none; width:28px; height:28px; border-radius:50%; background:var(--orange); color:#fff; font-weight:bold; display:inline-flex; align-items:center; justify-content:center; font-size:14px; }
+  figure { margin:12px 0 8px; }
+  img { width:100%; border-radius:12px; border:1px solid var(--line); box-shadow:0 6px 24px rgba(0,16,66,.08); background:#fff; }
+  img.doc { max-width:560px; }
+  figcaption { font-size:13px; color:var(--muted); margin-top:6px; }
+  .note { background:#fff; border-left:4px solid var(--orange); border-radius:8px; padding:12px 16px; font-size:14px; }
+  code { background:#fff; padding:1px 6px; border-radius:4px; border:1px solid var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Clients existants et bons</h1>
+  <p class="lead">Mode d’emploi pour l’Office Manager — nouveautés du 09/12/2026. Captures prises sur des données de test.</p>
+
+  <h2>1. Enregistrer un prospect qui est déjà client</h2>
+  <p>Pour les fiches reprises d’Odoo (ou tout contact) qui sont <strong>déjà clients</strong> : on les rend directement actifs, avec leurs services en cours et leur historique, <strong>sans passer par devis, proforma et facture</strong>. Leur espace membre est créé automatiquement.</p>
+
+  <h3 class="step"><span class="num">1</span> Ouvrir la fiche du prospect</h3>
+  <p>Menu <strong>Prospects › Nouveaux prospects</strong> (ou Pipeline), puis <strong>Traiter le prospect</strong>.</p>
+  <figure><img src="01-nouveaux-prospects.jpg" alt="Liste des nouveaux prospects"></figure>
+
+  <h3 class="step"><span class="num">2</span> Cliquer sur « Enregistrer comme client existant »</h3>
+  <p>Dans le bloc <strong>Prochaine étape</strong>, l’encadré vert <em>Déjà client ?</em> propose ce bouton.</p>
+  <figure><img src="02-fiche-prospect-deja-client.jpg" alt="Fiche prospect avec le bouton Enregistrer comme client existant"></figure>
+
+  <h3 class="step"><span class="num">3</span> Remplir le formulaire</h3>
+  <figure><img src="03-formulaire-client-existant.jpg" alt="Formulaire vide"></figure>
+  <ul>
+    <li><strong>Client depuis le</strong> : date de début de la relation (sert aussi de date de début par défaut des services).</li>
+    <li><strong>Non assujetti à la TVA</strong> : à cocher si le client doit recevoir des bons au lieu de factures (voir partie 2).</li>
+    <li><strong>Services en cours</strong> : « + Ajouter depuis le catalogue… » (formule, bureau, domiciliation, création d’entreprise…) ou « Service hors catalogue ». Pour chacun :
+      <ul>
+        <li><strong>Début</strong> et <strong>Échéance</strong> — laisser l’échéance vide pour la calculer d’après la formule (elle est indiquée sous le champ) ;</li>
+        <li><strong>Montant réglé (HT)</strong> — pour mémoire, facultatif ;</li>
+        <li><strong>État</strong> — <em>Actif</em> (en place) ou <em>En cours de mise en place</em> (la checklist de livraison est alors créée).</li>
+      </ul>
+    </li>
+    <li><strong>Historique du client</strong> : contrat, paiements déjà faits, remarques — ajouté au journal de la fiche.</li>
+    <li><strong>Créer son espace membre et lui envoyer ses accès</strong> : coché par défaut, il faut une adresse e-mail sur la fiche.</li>
+  </ul>
+  <figure><img src="04-formulaire-rempli.jpg" alt="Formulaire rempli"><figcaption>Exemple : bureau privé et domiciliation, contrat annuel du 15/03/2026 au 14/03/2027.</figcaption></figure>
+
+  <h3 class="step"><span class="num">4</span> Cliquer sur « Enregistrer le client »</h3>
+  <p>La fiche passe directement à l’étape 6 « Payé » : <strong>Client actif</strong>. Les services apparaissent dans <em>Services du panier</em> et l’<em>Espace membre</em> est actif.</p>
+  <figure><img src="05-client-actif.jpg" alt="Fiche devenue client actif"></figure>
+  <p>Le journal garde la trace de tout : services repris avec leurs dates et montants, historique saisi, création de l’espace et envoi des accès.</p>
+  <figure><img src="06-journal-historique.jpg" alt="Journal de la fiche"></figure>
+
+  <h3 class="step"><span class="num">5</span> Suivre ses services</h3>
+  <p>Menu <strong>Clients › Services clients</strong>, onglet <em>Livrés / actifs</em> : les services repris y figurent avec leur échéance. Les alertes de renouvellement (J-60, J-30, J-7) fonctionnent comme pour les autres clients.</p>
+  <figure><img src="07-services-clients.jpg" alt="Services clients"></figure>
+  <figure><img src="08-service-repris.jpg" alt="Détail d’un service repris"><figcaption>Un service repris est marqué « service repris (client existant, sans facture) ». Une formule (bureau, abonnement) active aussi l’abonnement du membre.</figcaption></figure>
+
+  <p class="note">Aucune facture n’est émise et aucune commission n’est calculée pour ces reprises : ces ventes ont été faites avant la plateforme. Le client reçoit un e-mail avec son identifiant et son mot de passe (sans le kit de bienvenue « paiement confirmé »).</p>
+
+  <h2>2. Client non assujetti à la TVA : des bons au lieu de factures</h2>
+  <p>Le parcours reste le même (devis → proforma → paiement), mais <strong>sans TVA</strong> (prix HT) et, au paiement, le client reçoit un <strong>bon BN-2026-…</strong> au lieu d’une facture FA-2026-….</p>
+
+  <h3 class="step"><span class="num">1</span> Cocher « Client non assujetti à la TVA » sur la fiche</h3>
+  <p>En bas du bloc <strong>Fiche</strong>, cocher la case puis cliquer sur <strong>Enregistrer</strong> (en haut du bloc). On peut aussi la cocher dans le formulaire « client existant ». Un badge « Non assujetti à la TVA · bons » s’affiche alors en haut de la fiche.</p>
+  <figure><img src="09-case-non-assujetti.jpg" alt="Case client non assujetti à la TVA"></figure>
+  <p class="note">Les devis et proformas encore en brouillon sont recalculés automatiquement. Un document déjà envoyé au client ne change pas : l’annuler et le refaire si besoin (le journal le signale).</p>
+
+  <h3 class="step"><span class="num">2</span> Le devis est sans TVA</h3>
+  <p>TVA à 0 %, mention « Client non assujetti à la TVA », total = montant HT.</p>
+  <figure><img src="10-devis-sans-tva.jpg" alt="Devis sans TVA"></figure>
+
+  <h3 class="step"><span class="num">3</span> La proforma est sans TVA</h3>
+  <p>Comme d’habitude, « Préparer la proforma » depuis la fiche une fois le devis accepté. Elle porte le badge « Client non assujetti à la TVA » et la TVA est verrouillée sur « Sans TVA (bon) ».</p>
+  <figure><img src="11-proforma-sans-tva.jpg" alt="Proforma sans TVA"></figure>
+
+  <h3 class="step"><span class="num">4</span> Enregistrer le paiement : le bon est émis</h3>
+  <figure><img src="12-paiement-bon.jpg" alt="Enregistrer le paiement"></figure>
+  <p>Le document devient <strong>Bon BN-2026-0001 · Payé</strong> et part au client par e-mail ; son espace s’active et ses services sont lancés, comme pour une facture.</p>
+  <figure><img src="13-bon-paye.jpg" alt="Bon payé"></figure>
+  <figure><img class="doc" src="14-bon-pdf.png" alt="PDF du bon"><figcaption>Le PDF du bon : titre « BON », pas de ligne TVA, « Total à payer » hors taxes et la mention « Client non assujetti à la TVA ».</figcaption></figure>
+
+  <p class="note">Les bons ont leur propre numérotation (<code>BN-2026-0001</code>, <code>BN-2026-0002</code>…), séparée de celle des factures (<code>FA-…</code>). Ils apparaissent dans <strong>Proformas et factures</strong> avec la mention « Bon », et dans l’espace du client.</p>
+</main>
+</body>
+</html>

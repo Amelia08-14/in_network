@@ -3,6 +3,12 @@
 
 export const DEFAULT_VAT_RATE = 19;
 
+/** Taux de TVA d'un client : 0 s'il n'est pas assujetti (il reçoit alors des bons). */
+export const vatRateFor = (vatExempt: boolean | null | undefined) => (vatExempt ? 0 : DEFAULT_VAT_RATE);
+
+/** « TTC », ou « HT » pour un document sans TVA (client non assujetti). */
+export const taxSuffix = (vatRate: unknown) => (Number(vatRate) === 0 ? 'HT' : 'TTC');
+
 export const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 
 export interface PricedLine {

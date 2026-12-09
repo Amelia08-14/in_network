@@ -171,7 +171,7 @@ export async function getLead(id: string, scope?: StaffScope) {
       activities: { include: { author: { select: STAFF_SELECT } }, orderBy: { occurredAt: 'desc' } },
       appointments: { include: { assignee: { select: STAFF_SELECT } }, orderBy: { startAt: 'asc' } },
       quotes: { select: { id: true, number: true, status: true, total: true, validUntil: true, createdAt: true }, orderBy: { createdAt: 'desc' } },
-      invoices: { select: { id: true, number: true, proformaNumber: true, status: true, total: true, dueDate: true, createdAt: true }, orderBy: { createdAt: 'desc' } },
+      invoices: { select: { id: true, number: true, proformaNumber: true, status: true, total: true, dueDate: true, createdAt: true, voucher: true }, orderBy: { createdAt: 'desc' } },
       serviceOrders: { select: { id: true, title: true, status: true, pole: true, expiresAt: true }, orderBy: { createdAt: 'asc' } },
     },
   });

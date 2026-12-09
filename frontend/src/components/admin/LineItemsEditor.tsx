@@ -11,13 +11,13 @@ import type { DocLine } from '@/types/crm';
 import type { MembershipPlan, ServiceCatalogItem, SpaceResource } from '@/types';
 
 // Catalogue proposé dans les devis et proformas (services, formules, espaces).
-interface Catalogue {
+export interface Catalogue {
   services: ServiceCatalogItem[];
   plans: MembershipPlan[];
   spaces: SpaceResource[];
 }
 
-function useCatalogue(enabled: boolean) {
+export function useCatalogue(enabled: boolean) {
   return useQuery({
     queryKey: ['doc-catalogue'],
     enabled,
@@ -56,7 +56,7 @@ function servicePrice(line: DocLine, catalogue: Catalogue | undefined): number |
 }
 
 /** Ajoute une ligne du catalogue : le libellé et le prix viennent du catalogue. */
-function CataloguePicker({ catalogue, onPick }: { catalogue: Catalogue | undefined; onPick: (line: DocLine) => void }) {
+export function CataloguePicker({ catalogue, onPick }: { catalogue: Catalogue | undefined; onPick: (line: DocLine) => void }) {
   const pick = (value: string) => {
     if (!catalogue || !value) return;
     const [kind, id] = value.split(':');
@@ -114,7 +114,7 @@ function CataloguePicker({ catalogue, onPick }: { catalogue: Catalogue | undefin
 }
 
 /** Formule d'un service à paliers, ou tarif d'un espace : choix limité au catalogue. */
-function CatalogueVariant({ line, catalogue, onChange }: { line: DocLine; catalogue: Catalogue | undefined; onChange: (patch: Partial<DocLine>) => void }) {
+export function CatalogueVariant({ line, catalogue, onChange }: { line: DocLine; catalogue: Catalogue | undefined; onChange: (patch: Partial<DocLine>) => void }) {
   if (!catalogue) return null;
   if (line.serviceId) {
     const service = catalogue.services.find((s) => s.id === line.serviceId);
@@ -182,6 +182,7 @@ export function LineItemsEditor({
   onDiscountChange,
   catalogue: withCatalogue = false,
   locked = false,
+  vatExempt = false,
 }: {
   lines: DocLine[];
   onChange: (lines: DocLine[]) => void;
@@ -191,6 +192,8 @@ export function LineItemsEditor({
   onDiscountChange?: (discount: DocDiscountInput) => void;
   catalogue?: boolean;
   locked?: boolean;
+  /** Client non assujetti à la TVA : pas de ligne TVA, le total est hors taxes. */
+  vatExempt?: boolean;
 }) {
   const { data: catalogue } = useCatalogue((withCatalogue || locked) && !readOnly);
   // Prix verrouillé : formules, espaces et services à prix fixe (pas les « sur devis »).
@@ -346,12 +349,16 @@ export function LineItemsEditor({
               <dd className="tabular-nums">{money(totals.subtotal)}</dd>
             </div>
           )}
-          <div className="flex justify-between gap-6">
-            <dt className="text-ink-500">TVA ({vatRate} %)</dt>
-            <dd className="tabular-nums">{money(totals.vat)}</dd>
-          </div>
+          {vatExempt ? (
+            <p className="text-xs text-ink-500">Client non assujetti à la TVA</p>
+          ) : (
+            <div className="flex justify-between gap-6">
+              <dt className="text-ink-500">TVA ({vatRate} %)</dt>
+              <dd className="tabular-nums">{money(totals.vat)}</dd>
+            </div>
+          )}
           <div className="flex justify-between gap-6 border-t border-ink-900/10 pt-1.5 font-heading text-base font-bold text-ink-900">
-            <dt>Total TTC</dt>
+            <dt>{vatExempt ? 'Total à payer' : 'Total TTC'}</dt>
             <dd className="tabular-nums">{money(totals.total)}</dd>
           </div>
           {withDiscounts && totals.discountAmount > 0 && (

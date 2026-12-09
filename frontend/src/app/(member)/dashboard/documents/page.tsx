@@ -24,7 +24,7 @@ import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { api, apiPostForm, openMemberFile } from '@/lib/api';
-import { INVOICE_STATUS, QUOTE_STATUS, TONE_CLASS, dateFr, discountLabel, invoiceNumber, money, netLine, type Tone } from '@/lib/crm';
+import { INVOICE_STATUS, QUOTE_STATUS, TONE_CLASS, dateFr, discountLabel, invoiceKind, invoiceNumber, invoiceStatusLabel, money, netLine, type Tone } from '@/lib/crm';
 import { HUE } from '@/lib/palette';
 import { cn } from '@/lib/utils';
 import { useAuthStore } from '@/store/auth';
@@ -250,8 +250,8 @@ function QuoteCard({
           </>
         )}
         <div className="flex justify-between text-ink-600"><dt>{globalDiscount > 0 ? 'Total HT net' : 'Total HT'}</dt><dd className="tabular-nums">{money(quote.subtotal)}</dd></div>
-        <div className="flex justify-between text-ink-600"><dt>TVA ({Number(quote.vatRate)} %)</dt><dd className="tabular-nums">{money(vat)}</dd></div>
-        <div className="flex justify-between font-heading text-base font-bold text-ink-900"><dt>Total TTC</dt><dd className="tabular-nums">{money(quote.total)}</dd></div>
+        {Number(quote.vatRate) > 0 && <div className="flex justify-between text-ink-600"><dt>TVA ({Number(quote.vatRate)} %)</dt><dd className="tabular-nums">{money(vat)}</dd></div>}
+        <div className="flex justify-between font-heading text-base font-bold text-ink-900"><dt>{Number(quote.vatRate) > 0 ? 'Total TTC' : 'Total (sans TVA)'}</dt><dd className="tabular-nums">{money(quote.total)}</dd></div>
       </dl>
 
       {quote.notes && <p className="border-t border-ink-900/8 px-4 py-3 text-xs leading-relaxed text-ink-500">{quote.notes}</p>}
@@ -613,17 +613,20 @@ export default function DocumentsPage() {
       </Panel>
 
       {data.invoices.length > 0 && (
-        <Panel title="Proformas et factures" icon={ReceiptText} hue="amber">
+        <Panel title={data.invoices.some((i) => i.voucher) ? 'Proformas et bons' : 'Proformas et factures'} icon={ReceiptText} hue="amber">
           <ul className="divide-y divide-ink-900/8">
             {data.invoices.map((invoice) => {
               const status = INVOICE_STATUS[invoice.status];
+              const statusLabel = invoiceStatusLabel(invoice.status, invoice.voucher);
               return (
                 <li key={invoice.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 text-sm first:pt-0 last:pb-0">
-                  <span className="font-heading font-bold text-ink-900">{invoiceNumber(invoice)}</span>
-                  <Pill tone={status.tone}>{status.label}</Pill>
+                  <span className="font-heading font-bold text-ink-900">
+                    {invoiceKind(invoice)} {invoiceNumber(invoice)}
+                  </span>
+                  <Pill tone={status.tone}>{statusLabel}</Pill>
                   <span className="tabular-nums text-ink-700">{money(invoice.total)}</span>
                   <span className="text-xs text-ink-500">
-                    {invoice.paidAt ? `Payée le ${dateFr(invoice.paidAt)}` : invoice.dueDate && invoice.status === 'SENT' ? `À régler avant le ${dateFr(invoice.dueDate)}` : ''}
+                    {invoice.paidAt ? `${invoice.voucher ? 'Payé' : 'Payée'} le ${dateFr(invoice.paidAt)}` : invoice.dueDate && invoice.status === 'SENT' ? `À régler avant le ${dateFr(invoice.dueDate)}` : ''}
                   </span>
                   <Button size="sm" variant="outline" className="ml-auto" onClick={() => openInvoice(invoice.id)}>
                     <FileText className="h-4 w-4" /> PDF

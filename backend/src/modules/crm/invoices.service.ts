@@ -8,7 +8,7 @@ import { cancelCommissionsForInvoice, createCommissionsForInvoice } from './comm
 import { discountLabel, renderDocumentPdf, type PdfDocumentInput } from './documentPdf';
 import { launchServicesForInvoice } from './fulfilment.service';
 import { advanceStageTo, logActivity } from './leads.service';
-import { DEFAULT_VAT_RATE, computeTotals, formatAmount, round2, type DocDiscount } from './money';
+import { computeTotals, formatAmount, round2, taxSuffix, vatRateFor, type DocDiscount } from './money';
 import { nextNumber } from './numbering';
 import { leadScopeWhere, type StaffScope } from './scope';
 import { STAFF_SELECT, notifyUsers } from './staff';
@@ -25,7 +25,7 @@ import { DIASPORA_CHANNELS } from './workflow';
 
 const INVOICE_INCLUDE = {
   lines: { orderBy: { position: 'asc' } },
-  lead: { select: { id: true, reference: true, title: true, assignedToId: true, userId: true, channel: true } },
+  lead: { select: { id: true, reference: true, title: true, assignedToId: true, userId: true, channel: true, vatExempt: true } },
   quote: { select: { id: true, number: true } },
   createdBy: { select: STAFF_SELECT },
   serviceOrders: { select: { id: true, title: true, status: true } },
@@ -77,7 +77,7 @@ export async function createInvoice(
   let leadId = input.leadId;
   let quoteId = input.quoteId;
   let lines = input.lines ?? [];
-  let vatRate = DEFAULT_VAT_RATE;
+  let vatRate = vatRateFor(false);
   let discount: DocDiscount = { type: null, value: 0 };
 
   if (quoteId) {
@@ -113,6 +113,10 @@ export async function createInvoice(
 
   const customerName = input.customerName ?? lead?.contactName;
   if (!customerName) throw ApiError.badRequest('Le nom du client est requis.');
+  // Client non assujetti à la TVA : proforma sans TVA, puis un bon au paiement.
+  const voucher = Boolean(lead?.vatExempt);
+  if (voucher) vatRate = 0;
+  else if (!quoteId) vatRate = vatRateFor(false);
 
   const totals = computeTotals(lines, vatRate, discount);
   const invoice = await prisma.invoice.create({
@@ -128,6 +132,7 @@ export async function createInvoice(
       customerRc: input.customerRc,
       customerAi: input.customerAi,
       vatRate,
+      voucher,
       discountType: discount.type,
       discountValue: discount.value,
       ...totals,
@@ -136,7 +141,7 @@ export async function createInvoice(
     },
     include: INVOICE_INCLUDE,
   });
-  if (leadId) await logActivity(leadId, { content: 'Facture proforma en brouillon créée.', authorId: actorId });
+  if (leadId) await logActivity(leadId, { content: `${voucher ? 'Proforma (client non assujetti à la TVA, bon au paiement)' : 'Facture proforma'} en brouillon créée.`, authorId: actorId });
   return invoice;
 }
 
@@ -150,7 +155,8 @@ export async function updateInvoice(
   if (patch.lines) patch = { ...patch, lines: await lockLinesToCatalogue(patch.lines, scope) };
 
   const { lines, discountType: _type, discountValue: _value, ...rest } = patch;
-  const vatRate = patch.vatRate ?? Number(existing.vatRate);
+  // Un bon reste sans TVA.
+  const vatRate = existing.voucher ? 0 : patch.vatRate ?? Number(existing.vatRate);
   const currentLines = lines ?? storedLines(existing.lines);
   const discount = mergeDiscount(patch, existing);
   const totals = computeTotals(currentLines, vatRate, discount);
@@ -178,13 +184,18 @@ const PAYMENT_LABEL: Record<InvoicePaymentMethod, string> = {
   CARD: 'carte bancaire',
 };
 
-/** Facture définitive dès qu'elle a son numéro FA-… (au paiement) ; proforma avant. */
+/** Facture définitive (ou bon) dès qu'elle a son numéro FA-… / BN-… (au paiement) ; proforma avant. */
 export const invoiceNumberLabel = (invoice: { number: string | null; proformaNumber: string | null }) => invoice.number ?? invoice.proformaNumber ?? 'BROUILLON';
+
+/** « Facture proforma » / « Facture », ou « Proforma » / « Bon » pour un client non assujetti à la TVA. */
+export const invoiceKindLabel = (invoice: { number: string | null; voucher: boolean }) =>
+  invoice.number ? (invoice.voucher ? 'Bon' : 'Facture') : invoice.voucher ? 'Proforma' : 'Facture proforma';
 
 export async function invoicePdf(id: string) {
   const invoice = await getInvoice(id);
   const input: PdfDocumentInput = {
-    kind: invoice.number ? 'INVOICE' : 'PROFORMA',
+    kind: invoice.number ? (invoice.voucher ? 'VOUCHER' : 'INVOICE') : 'PROFORMA',
+    vatExempt: invoice.voucher,
     number: invoiceNumberLabel(invoice),
     date: invoice.issueDate ?? invoice.createdAt,
     dueDate: invoice.dueDate,
@@ -207,17 +218,23 @@ export async function invoicePdf(id: string) {
     notes: invoice.notes,
     stamp:
       invoice.status === 'PAID'
-        ? 'PAYÉE'
+        ? invoice.voucher
+          ? 'PAYÉ'
+          : 'PAYÉE'
         : invoice.status === 'REFUNDED'
-          ? 'REMBOURSÉE'
+          ? invoice.voucher
+            ? 'REMBOURSÉ'
+            : 'REMBOURSÉE'
           : invoice.status === 'CANCELLED'
-            ? 'ANNULÉE'
+            ? invoice.voucher
+              ? 'ANNULÉ'
+              : 'ANNULÉE'
             : invoice.status === 'DRAFT'
               ? 'BROUILLON'
               : null,
     paymentInfo:
       invoice.status === 'PAID' && invoice.paidAt && invoice.paymentMethod
-        ? `Payée le ${invoice.paidAt.toLocaleDateString('fr-FR')} par ${PAYMENT_LABEL[invoice.paymentMethod]}${invoice.paymentRef ? ` (réf. ${invoice.paymentRef})` : ''}.`
+        ? `${invoice.voucher ? 'Payé' : 'Payée'} le ${invoice.paidAt.toLocaleDateString('fr-FR')} par ${PAYMENT_LABEL[invoice.paymentMethod]}${invoice.paymentRef ? ` (réf. ${invoice.paymentRef})` : ''}.`
         : null,
   };
   return { number: input.number, buffer: await renderDocumentPdf(input) };
@@ -228,7 +245,7 @@ function invoiceEmailHtml(invoice: Awaited<ReturnType<typeof getInvoice>>, intro
   return [
     `<p>Bonjour ${escapeHtml(invoice.customerName)},</p>`,
     `<p>${intro}</p>`,
-    `<p><strong>${proforma ? 'Facture proforma' : 'Facture'} ${invoiceNumberLabel(invoice)} — ${formatAmount(Number(invoice.total))} TTC</strong>${proforma && invoice.dueDate ? `<br>À régler avant le ${invoice.dueDate.toLocaleDateString('fr-FR')}` : ''}</p>`,
+    `<p><strong>${invoiceKindLabel(invoice)} ${invoiceNumberLabel(invoice)} — ${formatAmount(Number(invoice.total))} ${taxSuffix(invoice.vatRate)}</strong>${proforma && invoice.dueDate ? `<br>À régler avant le ${invoice.dueDate.toLocaleDateString('fr-FR')}` : ''}</p>`,
     proforma
       ? '<p>Le règlement se fait en espèces à l’accueil ou par virement. Après un virement, déposez votre justificatif dans votre espace IN NETWORK (rubrique « Devis et factures ») : votre espace s’active dès la confirmation du paiement.</p>'
       : '',
@@ -277,16 +294,17 @@ export async function issueInvoice(id: string, input: { dueDate?: Date; send?: b
   });
 
   const issued = await getInvoice(id);
-  const mail = input.send ? await emailInvoice(id, 'Votre facture proforma', 'Veuillez trouver ci-dessous votre facture proforma.') : null;
+  const proformaLabel = invoiceKindLabel(issued).toLowerCase();
+  const mail = input.send ? await emailInvoice(id, `Votre ${proformaLabel}`, `Veuillez trouver ci-dessous votre ${proformaLabel}.`) : null;
   if (issued.leadId) {
     await logActivity(issued.leadId, {
-      content: `Facture proforma ${issued.proformaNumber} envoyée${mail?.emailed ? ` à ${issued.customerEmail}` : ''}${mail && !mail.emailed ? ` (email non envoyé : ${mail.emailError})` : ''}.`,
+      content: `${invoiceKindLabel(issued)} ${issued.proformaNumber} envoyée${mail?.emailed ? ` à ${issued.customerEmail}` : ''}${mail && !mail.emailed ? ` (email non envoyé : ${mail.emailError})` : ''}.`,
       authorId: actorId,
     });
     await advanceStageTo(issued.leadId, 'CONFIRMED', actorId);
   }
   if (issued.lead?.userId) {
-    await notifyUsers([issued.lead.userId], 'proforma_received', 'Facture proforma à régler', `${issued.proformaNumber} — ${formatAmount(Number(issued.total))} TTC. Après un virement, déposez votre justificatif.`, '/dashboard/documents');
+    await notifyUsers([issued.lead.userId], 'proforma_received', `${invoiceKindLabel(issued)} à régler`, `${issued.proformaNumber} — ${formatAmount(Number(issued.total))} ${taxSuffix(issued.vatRate)}. Après un virement, déposez votre justificatif.`, '/dashboard/documents');
   }
   return { invoice: issued, emailed: mail?.emailed ?? false, emailError: mail && !mail.emailed ? mail.emailError : undefined };
 }
@@ -295,11 +313,8 @@ export async function sendInvoice(id: string, actorId: string) {
   const invoice = await getInvoice(id);
   if (invoice.status === 'DRAFT') throw ApiError.conflict('Envoyez d’abord la proforma.');
   const paid = invoice.status === 'PAID';
-  const mail = await emailInvoice(
-    id,
-    paid ? 'Votre facture acquittée' : 'Votre facture proforma',
-    paid ? 'Veuillez trouver ci-dessous votre facture acquittée.' : 'Veuillez trouver ci-dessous votre facture proforma.',
-  );
+  const label = paid ? (invoice.voucher ? 'bon' : 'facture acquittée') : invoiceKindLabel(invoice).toLowerCase();
+  const mail = await emailInvoice(id, `Votre ${label}`, `Veuillez trouver ci-dessous votre ${label}.`);
   if (invoice.leadId) {
     const number = invoiceNumberLabel(invoice);
     await logActivity(invoice.leadId, {
@@ -336,7 +351,8 @@ export async function recordPayment(
         paymentMethod: input.method,
         paymentRef: input.reference ?? null,
         // Les factures émises avant la proforma ont déjà leur numéro définitif.
-        ...(invoice.number ? {} : { number: await nextNumber('FA', tx) }),
+        // Client non assujetti à la TVA : un bon (BN-…) au lieu d'une facture.
+        ...(invoice.number ? {} : { number: await nextNumber(invoice.voucher ? 'BN' : 'FA', tx) }),
       },
     });
   });
@@ -345,7 +361,7 @@ export async function recordPayment(
   let memberId: string | null = null;
   if (paid.leadId) {
     await logActivity(paid.leadId, {
-      content: `Paiement de ${formatAmount(round2(Number(paid.total)))} encaissé (${PAYMENT_LABEL[input.method]}) : facture ${paid.number}.`,
+      content: `Paiement de ${formatAmount(round2(Number(paid.total)))} encaissé (${PAYMENT_LABEL[input.method]}) : ${invoiceKindLabel(paid).toLowerCase()} ${paid.number}.`,
       authorId: actorId,
     });
     await advanceStageTo(paid.leadId, 'PAID', actorId);
@@ -356,7 +372,8 @@ export async function recordPayment(
   // Services ajoutés au panier du membre (commandes, checklists, abonnement), puis commissions.
   const orders = await launchServicesForInvoice(id, actorId);
   await createCommissionsForInvoice(id).catch((err) => console.error('[commissions] calcul impossible', err));
-  emailInvoice(id, 'Votre facture acquittée', 'Nous avons bien reçu votre paiement, merci. Voici votre facture acquittée.').catch(() => undefined);
+  const paidLabel = paid.voucher ? 'bon' : 'facture acquittée';
+  emailInvoice(id, `Votre ${paidLabel}`, `Nous avons bien reçu votre paiement, merci. Voici votre ${paidLabel}.`).catch(() => undefined);
   return { invoice: await getInvoice(id), orders };
 }
 
@@ -381,7 +398,7 @@ export async function refundInvoice(id: string, reason: string, actorId: string)
   const cancelled = await cancelCommissionsForInvoice(id, reason);
   if (invoice.leadId) {
     await logActivity(invoice.leadId, {
-      content: `Facture ${invoice.number} remboursée (${reason})${cancelled ? ` — ${cancelled} commission${cancelled > 1 ? 's' : ''} reprise${cancelled > 1 ? 's' : ''}` : ''}.`,
+      content: `${invoiceKindLabel(invoice)} ${invoice.number} remboursé${invoice.voucher ? '' : 'e'} (${reason})${cancelled ? ` — ${cancelled} commission${cancelled > 1 ? 's' : ''} reprise${cancelled > 1 ? 's' : ''}` : ''}.`,
       authorId: actorId,
     });
   }

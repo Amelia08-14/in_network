@@ -3,8 +3,8 @@ import { sendEmail } from '../../lib/email';
 import { env } from '../../config/env';
 import { getSettings } from '../settings/settings.service';
 import { logActivity, routeToOfficeManager } from './leads.service';
-import { formatAmount } from './money';
-import { invoiceNumberLabel, invoicePdf } from './invoices.service';
+import { formatAmount, taxSuffix } from './money';
+import { invoiceKindLabel, invoiceNumberLabel, invoicePdf } from './invoices.service';
 import { quotePdf } from './quotes.service';
 import { listStaffByRole, listStaffWith, notifyUsers } from './staff';
 import { OPEN_STAGES } from './workflow';
@@ -102,7 +102,7 @@ export async function runAutomations(now = new Date()): Promise<AutomationResult
           subject: `Relance — votre devis ${quote.number}`,
           html: [
             `<p>Bonjour ${escapeHtml(quote.lead.contactName)},</p>`,
-            `<p>Nous nous permettons de revenir vers vous au sujet de notre devis <strong>${quote.number}</strong> (${formatAmount(Number(quote.total))} TTC), joint à nouveau à ce message.</p>`,
+            `<p>Nous nous permettons de revenir vers vous au sujet de notre devis <strong>${quote.number}</strong> (${formatAmount(Number(quote.total))} ${taxSuffix(quote.vatRate)}), joint à nouveau à ce message.</p>`,
             '<p>Avez-vous pu l’étudier ? Nous restons à votre disposition pour en discuter ou l’ajuster.</p>',
             '<p>L’équipe IN NETWORK</p>',
           ].join(''),
@@ -140,7 +140,7 @@ export async function runAutomations(now = new Date()): Promise<AutomationResult
           subject: `Rappel de paiement — ${number}`,
           html: [
             `<p>Bonjour ${escapeHtml(invoice.customerName)},</p>`,
-            `<p>Sauf erreur de notre part, la facture proforma <strong>${number}</strong> (${formatAmount(Number(invoice.total))} TTC) à régler avant le ${invoice.dueDate!.toLocaleDateString('fr-FR')} n’a pas encore été payée. Elle est jointe à ce message.</p>`,
+            `<p>Sauf erreur de notre part, la ${invoiceKindLabel(invoice).toLowerCase()} <strong>${number}</strong> (${formatAmount(Number(invoice.total))} ${taxSuffix(invoice.vatRate)}) à régler avant le ${invoice.dueDate!.toLocaleDateString('fr-FR')} n’a pas encore été payée. Elle est jointe à ce message.</p>`,
             '<p>Si le règlement est déjà parti, déposez simplement votre justificatif dans votre espace IN NETWORK.</p>',
             '<p>L’équipe IN NETWORK</p>',
           ].join(''),

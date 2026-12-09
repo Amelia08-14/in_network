@@ -8,6 +8,8 @@ import * as flow from './leadFlow.service';
 import * as quotes from './quotes.service';
 import * as invoices from './invoices.service';
 import * as fulfilment from './fulfilment.service';
+import { registerExistingClient } from './existingClient.service';
+import { applyVatRegime } from './vatRegime.service';
 import * as commissions from './commissions.service';
 import { getCrmDashboard, getHome } from './home.service';
 import { getOverview, type OverviewPeriod } from './overview.service';
@@ -91,7 +93,24 @@ crmRouter.get('/leads/:id', asyncHandler(async (req, res) => ok(res, await leads
 crmRouter.patch(
   '/leads/:id',
   validate({ body: s.leadPatchSchema }),
-  asyncHandler(async (req, res) => ok(res, await leads.updateLead(param(req, 'id'), req.body, req.user!.id, requireScope(req)))),
+  asyncHandler(async (req, res) => {
+    const id = param(req, 'id');
+    const { vatExempt, ...patch } = req.body as { vatExempt?: boolean } & Parameters<typeof leads.updateLead>[1];
+    const before = vatExempt === undefined ? null : await prisma.lead.findUnique({ where: { id }, select: { vatExempt: true } });
+    const updated = await leads.updateLead(id, patch, req.user!.id, requireScope(req));
+    if (vatExempt !== undefined && before && before.vatExempt !== vatExempt) {
+      await prisma.lead.update({ where: { id }, data: { vatExempt } });
+      await applyVatRegime(id, vatExempt, req.user!.id);
+      return ok(res, { ...updated, vatExempt });
+    }
+    ok(res, updated);
+  }),
+);
+// Client existant : enregistré directement comme client actif, sans devis ni facture.
+crmRouter.post(
+  '/leads/:id/existing-client',
+  validate({ body: s.existingClientBodySchema }),
+  asyncHandler(async (req, res) => ok(res, await registerExistingClient(param(req, 'id'), req.body, req.user!.id, requireScope(req)))),
 );
 
 // Parcours (processus v1.3) : aiguillage → attribution / prise en charge →

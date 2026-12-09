@@ -11,6 +11,7 @@ import {
   COMMISSION_STATUS,
   initials,
   INVOICE_STATUS,
+  invoiceStatusLabel,
   KIND,
   MEMBER_SERVICE_STATUS,
   ORDER_STATUS,
@@ -60,7 +61,7 @@ export const CommissionBadge = ({ status }: { status: CommissionStatus }) => <Pi
 export const PriorityBadge = ({ priority }: { priority: LeadPriority | null | undefined }) =>
   priority ? <Pill tone={PRIORITY[priority].tone}>{PRIORITY[priority].label}</Pill> : null;
 export const QuoteBadge = ({ status }: { status: QuoteStatus }) => <Pill tone={QUOTE_STATUS[status].tone}>{QUOTE_STATUS[status].label}</Pill>;
-export const InvoiceBadge = ({ status }: { status: InvoiceStatus }) => <Pill tone={INVOICE_STATUS[status].tone}>{INVOICE_STATUS[status].label}</Pill>;
+export const InvoiceBadge = ({ status, voucher }: { status: InvoiceStatus; voucher?: boolean }) => <Pill tone={INVOICE_STATUS[status].tone}>{invoiceStatusLabel(status, voucher)}</Pill>;
 export const OrderBadge = ({ status }: { status: OrderStatus }) => <Pill tone={ORDER_STATUS[status].tone}>{ORDER_STATUS[status].label}</Pill>;
 
 export function Avatar({ user, className }: { user: Pick<StaffUser, 'displayName' | 'email'> | null | undefined; className?: string }) {

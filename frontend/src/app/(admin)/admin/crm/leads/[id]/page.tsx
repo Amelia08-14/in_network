@@ -16,6 +16,7 @@ import {
   Eye,
   FileText,
   Hourglass,
+  BadgeCheck,
   PackageCheck,
   PhoneCall,
   Receipt,
@@ -33,6 +34,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { AppointmentFormModal } from '@/components/admin/AppointmentFormModal';
 import { ApproveAccountButton, ProofList } from '@/components/admin/PaymentProofs';
 import { AssignControl } from '@/components/admin/AssignControl';
+import { ExistingClientModal } from '@/components/admin/ExistingClientModal';
 import { QualifyModal } from '@/components/admin/QualifyModal';
 import { CircuitModal, DispatchControl, FollowUpModal, LoseModal, VisitModal } from '@/components/admin/LeadFlowControls';
 import {
@@ -58,6 +60,7 @@ import {
   CIRCUIT,
   dateFr,
   dateTimeFr,
+  invoiceKind,
   invoiceNumber,
   KIND,
   MANUAL_ACTIVITY_TYPES,
@@ -111,7 +114,7 @@ function statusLine(lead: LeadDetail): { tone: StatusTone; title: string; text: 
     case 'CONFIRMED':
       return { tone: 'urgent', title: 'Paiement à organiser', text: `Le client a accepté : ${who} l’appelle et envoie la proforma.` };
     case 'PAID':
-      return { tone: 'done', title: 'Payé', text: 'Le client est devenu membre.' };
+      return { tone: 'done', title: 'Client actif', text: `Client depuis le ${dateFr(lead.wonAt)} : la fiche est devenue fiche membre.` };
     default:
       return null;
   }
@@ -124,7 +127,7 @@ const STATUS_STYLE: Record<StatusTone, string> = {
   done: 'bg-green-50 text-green-900 ring-1 ring-green-200',
 };
 
-type Modal = 'qualify' | 'followup' | 'visit' | 'circuit' | 'lose' | 'appointment' | null;
+type Modal = 'qualify' | 'followup' | 'visit' | 'circuit' | 'lose' | 'appointment' | 'existing' | null;
 
 export default function LeadPage() {
   const { id } = useParams<{ id: string }>();
@@ -219,6 +222,7 @@ export default function LeadPage() {
             </p>
           </div>
           <span className="flex flex-wrap items-center gap-2">
+            {lead.vatExempt && <Pill tone="violet">Non assujetti à la TVA · bons</Pill>}
             <KindBadge kind={lead.kind} />
             <PriorityBadge priority={lead.priority} />
           </span>
@@ -383,7 +387,7 @@ export default function LeadPage() {
 
               {lead.stage === 'PAID' && (
                 <p className="flex flex-wrap items-center gap-2 text-sm text-ink-600">
-                  <PackageCheck className="h-4 w-4 text-green-700" /> Paiement confirmé le {dateFr(lead.wonAt)} : la fiche est devenue fiche membre.
+                  <PackageCheck className="h-4 w-4 text-green-700" /> Client depuis le {dateFr(lead.wonAt)} : la fiche est devenue fiche membre.
                   {lead.user && (
                     <Link href={`/admin/membres/${lead.user.id}`} className="font-semibold text-brand-blue hover:underline">
                       Ouvrir la fiche membre
@@ -396,6 +400,18 @@ export default function LeadPage() {
                 <Button size="sm" variant="outline" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
                   <RotateCcw className="h-4 w-4" /> Rouvrir le lead
                 </Button>
+              )}
+
+              {canWrite && !closed && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-green-50 px-4 py-3 ring-1 ring-green-200">
+                  <p className="text-sm text-green-900">
+                    <strong className="block">Déjà client ?</strong>
+                    Enregistrez-le directement comme client actif, sans devis ni facture, avec ses services en cours.
+                  </p>
+                  <Button size="sm" variant="outline" className="bg-white" onClick={() => setModal('existing')}>
+                    <BadgeCheck className="h-4 w-4" /> Enregistrer comme client existant
+                  </Button>
+                </div>
               )}
 
               {canWrite && !closed && (
@@ -501,9 +517,9 @@ export default function LeadPage() {
                   <DocRow key={q.id} href={`/admin/devis/${q.id}`} title={q.number} sub={money(q.total)} badge={<QuoteBadge status={q.status} />} />
                 ))}
               </DocList>
-              <DocList title="Proformas et factures" empty="Aucune">
+              <DocList title={lead.vatExempt ? 'Proformas et bons' : 'Proformas et factures'} empty="Aucune">
                 {lead.invoices.map((i) => (
-                  <DocRow key={i.id} href={`/admin/factures/${i.id}`} title={invoiceNumber(i)} sub={money(i.total)} badge={<InvoiceBadge status={i.status} />} />
+                  <DocRow key={i.id} href={`/admin/factures/${i.id}`} title={`${invoiceKind(i)} ${invoiceNumber(i)}`} sub={money(i.total)} badge={<InvoiceBadge status={i.status} voucher={i.voucher} />} />
                 ))}
               </DocList>
               <DocList title="Services du panier" empty="Aucun service (créés au paiement)">
@@ -591,6 +607,7 @@ export default function LeadPage() {
       {modal === 'visit' && <VisitModal leadId={lead.id} circuit={lead.circuit} open onClose={() => setModal(null)} />}
       {modal === 'circuit' && lead.circuit && <CircuitModal leadId={lead.id} circuit={lead.circuit} open onClose={() => setModal(null)} />}
       {modal === 'lose' && <LoseModal leadId={lead.id} open onClose={() => setModal(null)} />}
+      {modal === 'existing' && <ExistingClientModal lead={lead} open onClose={() => setModal(null)} />}
       <AppointmentFormModal key={String(modal === 'appointment')} open={modal === 'appointment'} onClose={() => setModal(null)} leadId={id} />
     </div>
   );
@@ -644,6 +661,7 @@ function InfoCard({ lead, saving, disabled, onSave }: { lead: LeadDetail; saving
     expectedAmount: lead.expectedAmount ? String(Number(lead.expectedAmount)) : '',
     nextActionAt: toInputDateTime(lead.nextActionAt),
     notes: lead.notes ?? '',
+    vatExempt: lead.vatExempt,
   };
   const [form, setForm] = useState(initial);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
@@ -724,6 +742,13 @@ function InfoCard({ lead, saving, disabled, onSave }: { lead: LeadDetail; saving
           <Field label="Notes" htmlFor="f-notes" className="sm:col-span-2">
             <Textarea id="f-notes" rows={3} value={form.notes} onChange={(e) => set({ notes: e.target.value })} />
           </Field>
+          <label className="flex items-start gap-3 rounded-xl border border-ink-900/10 px-4 py-3 text-sm sm:col-span-2">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-brand-orange" checked={form.vatExempt} onChange={(e) => set({ vatExempt: e.target.checked })} />
+            <span>
+              <strong className="block text-ink-900">Client non assujetti à la TVA</strong>
+              <span className="text-ink-500">Devis et proformas sans TVA ; au paiement, il reçoit un bon (BN-…) au lieu d’une facture.</span>
+            </span>
+          </label>
         </fieldset>
       </CardContent>
     </Card>

@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Modal } from '@/components/ui/modal';
 import { errorMessage, Field, OrderBadge, PoleBadge, useStaff } from '@/components/admin/crm-ui';
 import { adminApiPostForm, api } from '@/lib/admin-api';
-import { dateFr, dateTimeFr, invoiceNumber, money, openAdminPdf, staffName, toInputDate } from '@/lib/crm';
+import { dateFr, dateTimeFr, invoiceKind, invoiceNumber, money, openAdminPdf, staffName, toInputDate } from '@/lib/crm';
 import { cn } from '@/lib/utils';
 import type { MemberDocumentKind, OfficeAvailability, OrderDetail } from '@/types/crm';
 
@@ -152,13 +152,21 @@ export function ServiceOrderModal({ id, onClose }: { id: string; onClose: () => 
                   <Link href={`/admin/membres/${order.user.id}`} className="font-medium text-brand-blue hover:underline">
                     {memberName}
                   </Link>
-                ) : (
+                ) : order.invoice ? (
                   order.invoice.customerCompany || order.invoice.customerName
+                ) : (
+                  order.lead?.companyName || order.lead?.contactName
                 )}{' '}
-                · facture{' '}
-                <Link href={`/admin/factures/${order.invoice.id}`} className="font-medium text-brand-blue hover:underline">
-                  {invoiceNumber(order.invoice)}
-                </Link>
+                {order.invoice ? (
+                  <>
+                    · {invoiceKind(order.invoice).toLowerCase()}{' '}
+                    <Link href={`/admin/factures/${order.invoice.id}`} className="font-medium text-brand-blue hover:underline">
+                      {invoiceNumber(order.invoice)}
+                    </Link>
+                  </>
+                ) : (
+                  '· service repris (client existant, sans facture)'
+                )}
                 {order.amount ? ` · ${money(order.amount)} HT` : ''}
                 {order.lead && (
                   <>

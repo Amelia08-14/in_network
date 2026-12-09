@@ -41,6 +41,8 @@ export interface SituationInvoice {
   proformaNumber: string | null;
   status: InvoiceStatus;
   total: string;
+  /** Bon (client non assujetti à la TVA) au lieu d'une facture. */
+  voucher?: boolean;
   dueDate: string | null;
   paidAt: string | null;
 }

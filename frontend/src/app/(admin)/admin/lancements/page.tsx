@@ -26,7 +26,12 @@ type View = 'livraison' | 'echeances' | 'livres';
 const DELIVERY_COLUMNS: OrderStatus[] = ['TO_START', 'IN_PROGRESS', 'ADJUSTMENT_REQUESTED', 'AWAITING_VALIDATION'];
 const DAY = 24 * 3600 * 1000;
 
-const memberName = (o: OrderListItem) => (o.user?.profile ? `${o.user.profile.firstName} ${o.user.profile.lastName}` : o.invoice.customerCompany || o.invoice.customerName);
+const memberName = (o: OrderListItem) =>
+  o.user?.profile
+    ? `${o.user.profile.firstName} ${o.user.profile.lastName}`
+    : o.invoice
+      ? o.invoice.customerCompany || o.invoice.customerName
+      : o.lead?.companyName || o.lead?.contactName || 'Client';
 
 function ServiceOrders() {
   const router = useRouter();

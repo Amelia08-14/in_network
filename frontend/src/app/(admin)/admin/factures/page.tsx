@@ -55,7 +55,7 @@ function Invoices() {
     <div className="space-y-6">
       <PageTitle
         hue="orange"
-        title="Proformas et factures"
+        title="Proformas, factures et bons"
         description="La proforma part après la confirmation du devis ; le client règle en espèces ou par virement et dépose son justificatif. Enregistrer le paiement émet la facture définitive et active le membre."
       />
 
@@ -125,7 +125,7 @@ function Invoices() {
                     <th className="px-4 py-3">N°</th>
                     <th className="px-4 py-3">Client</th>
                     <th className="px-4 py-3">Statut</th>
-                    <th className="px-4 py-3 text-right">Total TTC</th>
+                    <th className="px-4 py-3 text-right">Total</th>
                     <th className="px-4 py-3">À régler avant</th>
                     <th className="px-4 py-3">Payée le</th>
                   </tr>
@@ -137,6 +137,7 @@ function Invoices() {
                         <Link href={`/admin/factures/${i.id}`} className="font-semibold text-ink-900 hover:underline">
                           {invoiceNumber(i)}
                         </Link>
+                        {i.voucher && i.number && <span className="ml-2 text-xs font-medium text-ink-500">Bon</span>}
                         <span className="block text-xs text-ink-500">
                           {i.number && i.proformaNumber ? `${i.proformaNumber} · ` : ''}
                           {i.lead?.reference}
@@ -145,7 +146,7 @@ function Invoices() {
                       <td className="px-4 py-3 text-ink-700">{i.customerCompany || i.customerName}</td>
                       <td className="px-4 py-3">
                         <span className="flex items-center gap-2">
-                          <InvoiceBadge status={i.status} />
+                          <InvoiceBadge status={i.status} voucher={i.voucher} />
                           {isOverdue(i) && <Pill tone="red">En retard</Pill>}
                         </span>
                       </td>
