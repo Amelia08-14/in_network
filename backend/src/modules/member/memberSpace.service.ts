@@ -256,7 +256,7 @@ export async function getMyOverview(userId: string) {
       id: r.id,
       contactName: r.contactName,
       createdAt: r.createdAt,
-      status: r.stage === 'PAID' ? 'Devenu membre' : r.stage === 'LOST' ? 'Sans suite' : 'En cours',
+      status: r.stage === 'PAID' ? 'Devenu membre' : r.stage === 'LOST' || r.stage === 'ARCHIVED' ? 'Sans suite' : 'En cours',
     })),
     upcomingEvents,
   };

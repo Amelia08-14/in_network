@@ -940,6 +940,8 @@ enum LeadStage {
   CONFIRMED
   PAID
   LOST
+  // Fiche rangée sans être perdue (offre de retour envoyée aux clients Odoo).
+  ARCHIVED
 }
 
 // Circuit 1 : par la Sales Team (responsable commercial → commercial) jusqu'à
@@ -1164,6 +1166,10 @@ model Lead {
   // Paiement confirmé (client gagné).
   wonAt               DateTime?
   lostAt              DateTime?
+  // Offre de retour (−15 %) envoyée aux clients repris d'Odoo, puis archivage
+  // (cf. crm/odooOffer.service.ts).
+  offerSentAt         DateTime?
+  archivedAt          DateTime?
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
 

@@ -4,16 +4,18 @@ import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ClipboardList, Inbox, Lock, Mail, Plus, RotateCcw, UserCheck } from 'lucide-react';
+import { AlertTriangle, ArrowRight, ClipboardList, Clock, Inbox, Lock, Mail, Plus, RotateCcw, UserCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { AssignControl } from '@/components/admin/AssignControl';
 import { DispatchControl, LoseModal } from '@/components/admin/LeadFlowControls';
+import { OdooOfferPanel } from '@/components/admin/OdooOfferPanel';
 import { LeadFormModal } from '@/components/admin/LeadFormModal';
 import { KindBadge, PageTitle, Pill, PriorityBadge, useCrmAccess } from '@/components/admin/crm-ui';
 import { api } from '@/lib/admin-api';
-import { dateFr, money, originLabel, PIPELINE, staffName } from '@/lib/crm';
+import { CLOSED_STAGES, dateTimeFr, dayLabel, isLate, money, originLabel, PIPELINE, staffName, waitingFor } from '@/lib/crm';
+import { useNow } from '@/lib/use-now';
 import { cn } from '@/lib/utils';
 import type { LeadListItem } from '@/types/crm';
 
@@ -24,20 +26,31 @@ import type { LeadListItem } from '@/types/crm';
 // repliée. Les files « commercial à choisir » (dossiers confiés à l'équipe
 // sans commercial) et « revenus sans réponse » n'apparaissent que lorsqu'elles
 // contiennent quelque chose.
+//
+// Demande du 13/12/2026 : classement visible par date d'arrivée (un titre par
+// jour), et tout prospect non traité depuis 24 h passe à l'orange.
 
 type Tab = 'nouveaux' | 'attribuer' | 'relances';
 
 const WORKING = ['ASSIGNED', 'QUALIFIED', 'FOLLOW_UP'];
 
-function LeadCard({ lead, children, accent }: { lead: LeadListItem; children: React.ReactNode; accent: 'blue' | 'orange' | 'yellow' }) {
+function LeadCard({ lead, children, accent, now = 0 }: { lead: LeadListItem; children: React.ReactNode; accent: 'blue' | 'orange' | 'yellow'; now?: number }) {
+  // `now` n'est donné que pour les prospects à traiter : eux seuls ont un délai.
+  // Orange franc, distinct de l'orange rouge de la charte (déjà celui des boutons).
+  const late = isLate(lead.createdAt, now);
   return (
-    <Card accent={accent}>
+    <Card accent={late ? 'none' : accent} className={cn(late && 'border-orange-400 bg-orange-100 ring-1 ring-orange-400 hover:border-orange-500')}>
       <CardContent className="relative space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold tracking-wide text-ink-400">
-              {lead.reference} · reçu le {dateFr(lead.createdAt)}
+            <p className="text-[11px] font-semibold tracking-wide text-ink-500">
+              {lead.reference} · reçu le {dateTimeFr(lead.createdAt)}
             </p>
+            {now > 0 && (
+              <p className={cn('mt-1 inline-flex items-center gap-1 rounded-pill px-2.5 py-0.5 text-xs font-semibold', late ? 'bg-orange-400 text-ink-900' : 'bg-ink-900/6 text-ink-600')}>
+                {late ? <AlertTriangle className="h-3 w-3" /> : <Clock className="h-3 w-3" />} {late ? 'Non traité depuis' : 'Attend depuis'} {waitingFor(lead.createdAt, now)}
+              </p>
+            )}
             <Link href={`/admin/crm/leads/${lead.id}`} className="mt-0.5 block font-semibold leading-snug text-ink-900 hover:underline">
               {lead.title}
             </Link>
@@ -70,6 +83,8 @@ function IncomingLeads() {
   const canAttribute = access.salesManager || access.direction;
   const requested = params.get('tab');
   const tab: Tab = requested === 'attribuer' || requested === 'relances' ? requested : 'nouveaux';
+  const now = useNow();
+  const [order, setOrder] = useState<'recent' | 'old'>('recent');
   const [creating, setCreating] = useState(false);
   const [closing, setClosing] = useState<string | null>(null);
 
@@ -90,13 +105,26 @@ function IncomingLeads() {
       // Arrivés et pas encore traités : sans intervenant, ou « Pris en charge »
       // par l'Office Manager sans qualification ni relance encore.
       fresh: all
-        .filter((l) => (!l.circuit && !['PAID', 'LOST'].includes(l.stage)) || (l.circuit === 'OFFICE_MANAGER' && l.stage === 'ASSIGNED' && !l.followUpReturnedAt))
+        .filter((l) => (!l.circuit && !CLOSED_STAGES.includes(l.stage)) || (l.circuit === 'OFFICE_MANAGER' && l.stage === 'ASSIGNED' && !l.followUpReturnedAt))
         .sort(oldestFirst),
       toAssign: all.filter((l) => l.circuit === 'SALES_TEAM' && l.stage === 'REGISTERED' && !l.salesAgentId).sort(oldestFirst),
-      returned: all.filter((l) => l.followUpReturnedAt && !['PAID', 'LOST'].includes(l.stage) && (canAttribute ? l.circuit === 'SALES_TEAM' : l.circuit === 'OFFICE_MANAGER')),
+      returned: all.filter((l) => l.followUpReturnedAt && !CLOSED_STAGES.includes(l.stage) && (canAttribute ? l.circuit === 'SALES_TEAM' : l.circuit === 'OFFICE_MANAGER')),
       workload: load,
     };
   }, [leads, canAttribute]);
+
+  // Classement par date d'arrivée, un groupe par jour.
+  const days = useMemo(() => {
+    const groups: { label: string; leads: LeadListItem[] }[] = [];
+    for (const lead of order === 'old' ? fresh : [...fresh].reverse()) {
+      const label = dayLabel(lead.createdAt, now);
+      const last = groups[groups.length - 1];
+      if (last?.label === label) last.leads.push(lead);
+      else groups.push({ label, leads: [lead] });
+    }
+    return groups;
+  }, [fresh, order, now]);
+  const lateCount = fresh.filter((l) => isLate(l.createdAt, now)).length;
 
   if (!access.manageLeads) {
     return (
@@ -144,6 +172,8 @@ function IncomingLeads() {
         }
       />
 
+      {access.allLeads && <OdooOfferPanel />}
+
       <div role="tablist" aria-label="Files d’attente" className="flex flex-wrap gap-2">
         {tabs
           .filter((t) => t.show)
@@ -168,35 +198,67 @@ function IncomingLeads() {
         fresh.length === 0 ? (
           <EmptyState icon={Inbox} title="Aucun nouveau prospect à traiter" description="Les inscriptions, demandes de devis, messages et recommandations arrivent ici, chez l’Office Manager." className="py-12" />
         ) : (
-          <ul className="grid gap-4 xl:grid-cols-2">
-            {fresh.map((lead) => (
-              <li key={lead.id}>
-                <LeadCard lead={lead} accent="orange">
-                  {!lead.circuit ? (
-                    <>
-                      <p className="text-xs text-ink-500">Aucune Office Manager active à son arrivée : prenez-le en charge.</p>
-                      <DispatchControl lead={lead} compact />
-                    </>
-                  ) : (
-                    <>
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs text-ink-500">Suivi par {staffName(lead.assignedTo)}</p>
-                        <Link href={`/admin/crm/leads/${lead.id}`} className="inline-flex items-center gap-1.5 rounded-pill bg-ink-900 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-ink-800">
-                          Traiter le prospect <ArrowRight className="h-4 w-4" />
-                        </Link>
-                      </div>
-                      <details className="rounded-lg bg-ink-900/[0.03] px-3 py-2">
-                        <summary className="cursor-pointer text-xs font-semibold text-ink-600">Confier à un commercial (facultatif)</summary>
-                        <div className="pt-2">
-                          <AssignControl leadId={lead.id} current={null} workload={workload} />
-                        </div>
-                      </details>
-                    </>
-                  )}
-                </LeadCard>
-              </li>
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {lateCount > 0 ? (
+                <p role="status" className="inline-flex items-center gap-2 rounded-xl bg-orange-400 px-4 py-2 text-sm font-semibold text-ink-900">
+                  <AlertTriangle className="h-4 w-4" /> {lateCount} prospect{lateCount > 1 ? 's' : ''} non traité{lateCount > 1 ? 's' : ''} depuis plus de 24 h
+                </p>
+              ) : (
+                <p className="text-sm text-ink-600">Aucun prospect en attente depuis plus de 24 h.</p>
+              )}
+              <div className="inline-flex rounded-xl border border-ink-900/10 bg-white p-1" role="group" aria-label="Classement par date">
+                {([['recent', 'Plus récents'], ['old', 'Plus anciens']] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={order === value}
+                    onClick={() => setOrder(value)}
+                    className={cn('rounded-lg px-3 py-1.5 text-sm font-medium', order === value ? 'bg-ink-900 text-white' : 'text-ink-600 hover:bg-ink-900/5')}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {days.map((day) => (
+              <section key={day.label} aria-label={day.label}>
+                <h2 className="mb-3 flex items-center gap-2 font-heading text-base font-bold text-ink-900">
+                  <span className="inline-block first-letter:uppercase">{day.label}</span>
+                  <span className="rounded-pill bg-ink-900/8 px-2 text-xs tabular-nums">{day.leads.length}</span>
+                </h2>
+                <ul className="grid gap-4 xl:grid-cols-2">
+                  {day.leads.map((lead) => (
+                    <li key={lead.id}>
+                      <LeadCard lead={lead} accent="blue" now={now}>
+                        {!lead.circuit ? (
+                          <>
+                            <p className="text-xs text-ink-500">Aucune Office Manager active à son arrivée : prenez-le en charge.</p>
+                            <DispatchControl lead={lead} compact />
+                          </>
+                        ) : (
+                          <>
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-xs text-ink-500">Suivi par {staffName(lead.assignedTo)}</p>
+                              <Link href={`/admin/crm/leads/${lead.id}`} className="inline-flex items-center gap-1.5 rounded-pill bg-ink-900 px-3.5 py-1.5 text-sm font-semibold text-white hover:bg-ink-800">
+                                Traiter le prospect <ArrowRight className="h-4 w-4" />
+                              </Link>
+                            </div>
+                            <details className="rounded-lg bg-ink-900/[0.03] px-3 py-2">
+                              <summary className="cursor-pointer text-xs font-semibold text-ink-600">Confier à un commercial (facultatif)</summary>
+                              <div className="pt-2">
+                                <AssignControl leadId={lead.id} current={null} workload={workload} />
+                              </div>
+                            </details>
+                          </>
+                        )}
+                      </LeadCard>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
+          </div>
         )
       ) : tab === 'attribuer' ? (
         toAssign.length === 0 ? (

@@ -11,6 +11,7 @@ import { lockLinesToCatalogue } from './catalogueLines';
 import { nextNumber } from './numbering';
 import { assertLeadAccess, leadScopeWhere, type StaffScope } from './scope';
 import { STAFF_SELECT, listStaffByRole, listStaffWith, notifyUsers } from './staff';
+import { CLOSED_STAGES } from './workflow';
 
 // Devis (phase 3 du processus v1.3) : brouillon → envoyé (PDF par e-mail,
 // suivi par l'intervenant) → confirmé / refusé / expiré.
@@ -197,7 +198,7 @@ export async function createQuote(input: { leadId: string; templateId?: string; 
     include: { serviceRequest: { include: { items: { orderBy: { createdAt: 'asc' } } } } },
   });
   if (!lead) throw ApiError.notFound('Lead introuvable');
-  if (lead.stage === 'PAID' || lead.stage === 'LOST') throw ApiError.conflict('Ce lead est clos.');
+  if (CLOSED_STAGES.includes(lead.stage)) throw ApiError.conflict('Ce lead est clos.');
 
   let lines: DocLineInput[] = input.lines ?? [];
   let validityDays = 15;

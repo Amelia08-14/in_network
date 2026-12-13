@@ -18,6 +18,7 @@ import { listStaff } from './staff';
 import { assertCanManage, assertLeadAccess, attachScope, requireScope } from './scope';
 import { prisma } from '../../lib/prisma';
 import { ApiError } from '../../utils/apiResponse';
+import * as offer from './odooOffer.service';
 import * as s from './crm.schema';
 
 // Routes montées sous /api/admin (cf. admin.routes.ts) : l'accès est déjà
@@ -185,6 +186,27 @@ crmRouter.delete(
     await leads.deleteAppointment(param(req, 'id'), requireScope(req));
     res.status(204).send();
   }),
+);
+
+// Offre −15 % aux clients repris d'Odoo, puis archivage (cf. odooOffer.service.ts).
+crmRouter.use('/odoo-offer', (req, _res, next) => {
+  try {
+    const scope = requireScope(req);
+    // Envoi à tout le fichier repris : réservé à qui voit et gère tous les leads.
+    assertCanManage(scope);
+    if (!scope.allLeads) throw ApiError.forbidden('Réservé à l’Office Manager et à la Direction.');
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
+crmRouter.get('/odoo-offer', asyncHandler(async (_req, res) => ok(res, await offer.getOfferCampaign())));
+crmRouter.get('/odoo-offer/preview', asyncHandler(async (_req, res) => ok(res, await offer.previewOffer())));
+crmRouter.post('/odoo-offer/test', asyncHandler(async (req, res) => ok(res, await offer.sendOfferTest(req.user!.id))));
+crmRouter.post(
+  '/odoo-offer/send',
+  validate({ body: s.odooOfferSendSchema }),
+  asyncHandler(async (req, res) => ok(res, await offer.startOfferCampaign(req.body.ids, req.user!.id), 202)),
 );
 
 crmRouter.get('/automations/rules', (_req, res) => ok(res, AUTOMATION_RULES));

@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { LeadFormModal } from '@/components/admin/LeadFormModal';
 import { AssigneeOptions, Avatar, CircuitBadge, KindBadge, PageTitle, Pill, PriorityBadge, StageBadge, useCrmAccess, useStaff } from '@/components/admin/crm-ui';
 import { api } from '@/lib/admin-api';
-import { CIRCUIT, dateFr, KIND, money, originLabel, PIPELINE, STAGES, staffName } from '@/lib/crm';
+import { CIRCUIT, CLOSED_STAGES, dateFr, isLate, KIND, money, originLabel, PIPELINE, STAGES, staffName, waitingFor } from '@/lib/crm';
 import { cn } from '@/lib/utils';
 import { HUE } from '@/lib/palette';
 import { useNow } from '@/lib/use-now';
@@ -70,14 +70,18 @@ function Pipeline() {
     const done: LeadListItem[] = [];
     for (const lead of leads ?? []) {
       if (lead.stage === 'REGISTERED') entry.push(lead);
-      else if (lead.stage === 'PAID' || lead.stage === 'LOST') done.push(lead);
+      else if (CLOSED_STAGES.includes(lead.stage)) done.push(lead);
       else map.get(lead.stage)?.push(lead);
     }
+    // « Pris en charge » : les derniers arrivés d'abord, comme dans « Nouveaux prospects ».
+    map.get('ASSIGNED')?.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     return { columns: map, waiting: entry, closedLeads: done };
   }, [leads]);
 
-  const overdue = (lead: LeadListItem) => Boolean(lead.nextActionAt) && new Date(lead.nextActionAt!).getTime() < now && !['PAID', 'LOST'].includes(lead.stage);
-  const listLeads = (leads ?? []).filter((l) => closed || !['PAID', 'LOST'].includes(l.stage));
+  const overdue = (lead: LeadListItem) => Boolean(lead.nextActionAt) && new Date(lead.nextActionAt!).getTime() < now && !CLOSED_STAGES.includes(lead.stage);
+  // Même règle que « Nouveaux prospects » : arrivé chez l'Office Manager, pas encore traité.
+  const untreatedLate = (lead: LeadListItem) => lead.stage === 'ASSIGNED' && lead.circuit === 'OFFICE_MANAGER' && !lead.followUpReturnedAt && isLate(lead.createdAt, now);
+  const listLeads = (leads ?? []).filter((l) => closed || !CLOSED_STAGES.includes(l.stage));
 
   return (
     <div className="space-y-6">
@@ -197,7 +201,7 @@ function Pipeline() {
                   </header>
                   <ul className="space-y-2.5">
                     {items.map((lead) => (
-                      <li key={lead.id} className={cn('rounded-xl border border-l-4 border-ink-900/8 bg-white p-3 shadow-soft', HUE[stage.tone].edge)}>
+                      <li key={lead.id} className={cn('rounded-xl border border-l-4 border-ink-900/8 bg-white p-3 shadow-soft', HUE[stage.tone].edge, untreatedLate(lead) && 'border-orange-400 border-l-orange-500 bg-orange-100')}>
                         <Link href={`/admin/crm/leads/${lead.id}`} className="block">
                           <p className="flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wide text-ink-400">
                             {lead.reference}
@@ -224,6 +228,12 @@ function Pipeline() {
                             <Avatar user={lead.assignedTo} className="ring-2 ring-white" />
                           </span>
                         </div>
+                        {lead.stage === 'ASSIGNED' && (
+                          <p className={cn('mt-2 text-xs', untreatedLate(lead) ? 'font-semibold text-orange-900' : 'text-ink-500')}>
+                            Reçu le {dateFr(lead.createdAt)}
+                            {untreatedLate(lead) && ` · non traité depuis ${waitingFor(lead.createdAt, now)}`}
+                          </p>
+                        )}
                         {lead.nextActionAt && (
                           <p className={cn('mt-2 flex items-center gap-1.5 text-xs', overdue(lead) ? 'font-semibold text-brand-orange' : 'text-ink-500')}>
                             <CalendarClock className="h-3 w-3" /> {overdue(lead) ? 'En retard : ' : 'Action : '}
@@ -240,14 +250,14 @@ function Pipeline() {
           </div>
           {closedLeads.length > 0 && (
             <p className="mt-3 text-xs text-ink-500">
-              {closedLeads.filter((l) => l.stage === 'PAID').length} gagné(s) et {closedLeads.filter((l) => l.stage === 'LOST').length} perdu(s) dans cette sélection : affichez la liste pour les voir.
+              {closedLeads.filter((l) => l.stage === 'PAID').length} gagné(s) et {closedLeads.filter((l) => l.stage === 'LOST').length} perdu(s), {closedLeads.filter((l) => l.stage === 'ARCHIVED').length} archivé(s) dans cette sélection : affichez la liste pour les voir.
             </p>
           )}
         </div>
       ) : (
         <div className="space-y-2">
           <label className="inline-flex items-center gap-2 text-sm text-ink-600">
-            <input type="checkbox" checked={closed} onChange={(e) => setClosed(e.target.checked)} className="h-4 w-4" /> Inclure les dossiers clos (gagnés, perdus)
+            <input type="checkbox" checked={closed} onChange={(e) => setClosed(e.target.checked)} className="h-4 w-4" /> Inclure les dossiers clos (gagnés, perdus, archivés trouvés par la recherche)
           </label>
           <div className="overflow-x-auto rounded-2xl border border-ink-900/8 bg-white shadow-soft">
             <table className="w-full min-w-[900px] text-sm">

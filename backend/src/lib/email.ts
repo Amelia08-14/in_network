@@ -66,6 +66,9 @@ async function sendViaSmtp(message: Parameters<ReturnType<typeof createSmtpTrans
   throw lastError;
 }
 
+/** Une vraie messagerie est-elle branchée ? (sinon sendEmail écrit seulement dans les logs) */
+export const isEmailConfigured = () => Boolean((env.smtp.host && env.smtp.user && env.smtp.pass) || env.resendApiKey);
+
 // Fournisseur email transactionnel : SMTP (compte hébergeur, cf. CDC §9)
 // en priorité. Resend reste supporté si RESEND_API_KEY est renseignée (pas
 // de SMTP configuré). En l'absence totale de configuration (dev local), on

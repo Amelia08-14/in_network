@@ -15,6 +15,7 @@ export const STAGE_ORDER: LeadStage[] = [
   'CONFIRMED',
   'PAID',
   'LOST',
+  'ARCHIVED',
 ];
 
 // Libellés simplifiés (retours IN NETWORK du 22/11/2026 : « trop compliqué,
@@ -29,6 +30,7 @@ export const STAGE_LABEL: Record<LeadStage, string> = {
   CONFIRMED: 'Devis accepté',
   PAID: 'Payé',
   LOST: 'Perdu',
+  ARCHIVED: 'Archivé',
 };
 
 /** « Pris en charge » chez l'Office Manager, « Confié à un commercial » sinon. */
@@ -38,7 +40,7 @@ export function stageLabel(stage: LeadStage, circuit: LeadCircuit | null | undef
 }
 
 export const OPEN_STAGES: LeadStage[] = ['REGISTERED', 'ASSIGNED', 'QUALIFIED', 'FOLLOW_UP', 'VISIT_CONFIRMED', 'QUOTE_SENT', 'CONFIRMED'];
-export const CLOSED_STAGES: LeadStage[] = ['PAID', 'LOST'];
+export const CLOSED_STAGES: LeadStage[] = ['PAID', 'LOST', 'ARCHIVED'];
 /** Étapes du travail commercial avant la visite : c'est là qu'on relance. */
 export const PRE_VISIT_STAGES: LeadStage[] = ['ASSIGNED', 'QUALIFIED', 'FOLLOW_UP'];
 

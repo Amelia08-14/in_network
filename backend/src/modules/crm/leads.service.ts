@@ -17,7 +17,7 @@ import { getSettings } from '../settings/settings.service';
 import { nextNumber } from './numbering';
 import { assertLeadAccess, leadScopeWhere, type StaffScope } from './scope';
 import { STAFF_SELECT, listStaffByRole, listStaffWith, notifyUsers, staffName } from './staff';
-import { CHANNEL_PIPELINE, OPEN_STAGES, STAGE_LABEL, STAGE_ORDER, stageLabel } from './workflow';
+import { CHANNEL_PIPELINE, CLOSED_STAGES, OPEN_STAGES, STAGE_LABEL, STAGE_ORDER, stageLabel } from './workflow';
 
 // Fiche lead unique (processus v1.3) : création, consultation, journal,
 // rendez-vous, recherche. Le parcours (aiguillage, attribution, qualification,
@@ -132,7 +132,10 @@ export async function listLeads(filter: LeadListFilter, scope?: StaffScope) {
   return prisma.lead.findMany({
     where: {
       AND: where,
-      stage: filter.stage,
+      // Les fiches archivées ne sortent que si on les demande ou si on les
+      // cherche (client qui se présente avec son e-mail) : sinon elles
+      // occuperaient la liste, limitée à 500 fiches.
+      stage: filter.stage ?? (search ? undefined : { not: 'ARCHIVED' }),
       circuit: filter.circuit === 'none' ? null : filter.circuit,
       pipeline: filter.pipeline,
       kind: filter.kind,
@@ -422,7 +425,7 @@ export async function updateLead(id: string, patch: Partial<Omit<LeadInput, 'cir
 /** Fait avancer un lead sans jamais le faire reculer ni rouvrir un lead clos. */
 export async function advanceStageTo(id: string, stage: LeadStage, actorId?: string | null) {
   const lead = await prisma.lead.findUnique({ where: { id } });
-  if (!lead || lead.stage === 'PAID' || lead.stage === 'LOST') return;
+  if (!lead || CLOSED_STAGES.includes(lead.stage)) return;
   if (STAGE_ORDER.indexOf(stage) <= STAGE_ORDER.indexOf(lead.stage)) return;
   const now = new Date();
   await prisma.lead.update({

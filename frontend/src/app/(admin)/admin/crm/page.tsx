@@ -59,7 +59,7 @@ export default function CrmDashboardPage() {
   if (!data) return <EmptyState title="Tableau de bord indisponible" description="Vérifiez vos droits d’accès au CRM." />;
 
   const { kpis } = data;
-  const funnel = data.stages.filter((s) => s.stage !== 'LOST').map((s) => ({ ...s, name: s.label }));
+  const funnel = data.stages.filter((s) => s.stage !== 'LOST' && s.stage !== 'ARCHIVED').map((s) => ({ ...s, name: s.label }));
   const sources = data.pipelines.map((p) => ({ name: p.label, count: p.count }));
   const result = runAutomations.data;
 

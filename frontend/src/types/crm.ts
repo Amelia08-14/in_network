@@ -6,7 +6,7 @@ import type { AdminProof } from '@/components/admin/PaymentProofs';
 // Parcours d'un lead (processus v1.3) : Lead enregistré → Attribué (Sales) /
 // Pris en charge (OM) → Qualifié → Relance en cours → Visite / visio confirmée
 // → Devis envoyé → Confirmé → Paiement confirmé, ou Perdu.
-export type LeadStage = 'REGISTERED' | 'ASSIGNED' | 'QUALIFIED' | 'FOLLOW_UP' | 'VISIT_CONFIRMED' | 'QUOTE_SENT' | 'CONFIRMED' | 'PAID' | 'LOST';
+export type LeadStage = 'REGISTERED' | 'ASSIGNED' | 'QUALIFIED' | 'FOLLOW_UP' | 'VISIT_CONFIRMED' | 'QUOTE_SENT' | 'CONFIRMED' | 'PAID' | 'LOST' | 'ARCHIVED';
 export type LeadCircuit = 'SALES_TEAM' | 'OFFICE_MANAGER';
 export type LeadPipeline = 'DIGITAL' | 'COMMUNITY' | 'PARTNERS' | 'DIASPORA_DIRECT';
 export type LeadChannel =
@@ -85,6 +85,9 @@ export interface LeadListItem {
   salesAgent: StaffUser | null;
   /** Compte membre rattaché ; profile.isPublic = espace déverrouillé. */
   user?: { id: string; profile: { isPublic: boolean } | null } | null;
+  /** Offre −15 % envoyée (clients Odoo), puis archivage de la fiche. */
+  offerSentAt: string | null;
+  archivedAt: string | null;
   updatedAt: string;
   createdAt: string;
   _count: { activities: number; quotes: number; invoices: number };

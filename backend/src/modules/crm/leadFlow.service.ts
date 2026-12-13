@@ -357,7 +357,7 @@ export async function loseLead(id: string, reason: string, actorId: string, scop
 export async function reopenLead(id: string, actorId: string, scope?: StaffScope) {
   assertCanManage(scope);
   const lead = await loadLead(id);
-  if (lead.stage !== 'LOST') throw ApiError.conflict('Seul un lead perdu se rouvre.');
+  if (lead.stage !== 'LOST' && lead.stage !== 'ARCHIVED') throw ApiError.conflict('Seul un lead perdu ou archivé se rouvre.');
   const updated = await prisma.lead.update({
     where: { id },
     data: { stage: lead.assignedToId ? 'ASSIGNED' : 'REGISTERED', lostAt: null, lostReason: null, followUpCount: 0 },

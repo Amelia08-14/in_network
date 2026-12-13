@@ -29,7 +29,7 @@ const escapeHtml = (value: string) =>
  */
 export type RequestProgress = 'PRICING' | 'IN_REVIEW' | 'QUOTE_SENT' | 'QUOTE_ACCEPTED' | 'DONE' | 'CLOSED';
 export function requestProgress(request: { status: string; lead: { stage: string; quotes: { status: string }[] } | null }): RequestProgress {
-  if (request.status === 'CANCELLED' || request.lead?.stage === 'LOST') return 'CLOSED';
+  if (request.status === 'CANCELLED' || request.lead?.stage === 'LOST' || request.lead?.stage === 'ARCHIVED') return 'CLOSED';
   if (request.status === 'DONE' || request.lead?.stage === 'PAID') return 'DONE';
   const quotes = request.lead?.quotes ?? [];
   if (quotes.some((q) => q.status === 'ACCEPTED')) return 'QUOTE_ACCEPTED';

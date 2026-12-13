@@ -52,9 +52,11 @@ export const STAGES: { value: LeadStage; label: string; tone: Tone }[] = [
   { value: 'CONFIRMED', label: 'Devis accepté', tone: 'violet' },
   { value: 'PAID', label: 'Payé', tone: 'green' },
   { value: 'LOST', label: 'Perdu', tone: 'gray' },
+  { value: 'ARCHIVED', label: 'Archivé', tone: 'gray' },
 ];
 export const STAGE_BY_VALUE = Object.fromEntries(STAGES.map((s) => [s.value, s])) as Record<LeadStage, (typeof STAGES)[number]>;
 export const OPEN_STAGES: LeadStage[] = ['REGISTERED', 'ASSIGNED', 'QUALIFIED', 'FOLLOW_UP', 'VISIT_CONFIRMED', 'QUOTE_SENT', 'CONFIRMED'];
+export const CLOSED_STAGES: LeadStage[] = ['PAID', 'LOST', 'ARCHIVED'];
 /** Avant la visite : c'est là qu'on qualifie et qu'on relance. */
 export const PRE_VISIT_STAGES: LeadStage[] = ['ASSIGNED', 'QUALIFIED', 'FOLLOW_UP'];
 /** Colonnes du pipeline : le travail commercial, une fois le lead pris en charge. */
@@ -276,6 +278,28 @@ export const dateFr = (value: string | Date | null | undefined) =>
   value ? new Date(value).toLocaleDateString('fr-FR') : '—';
 export const dateTimeFr = (value: string | Date | null | undefined) =>
   value ? new Date(value).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
+
+// Nouveau prospect non traité : il passe à l'orange 24 h après son arrivée
+// (demande du 13/12/2026).
+const HOUR = 3600 * 1000;
+export const isLate = (createdAt: string, now: number) => now > 0 && now - new Date(createdAt).getTime() >= 24 * HOUR;
+/** « 5 h », « 2 jours » : depuis combien de temps le prospect attend. */
+export function waitingFor(createdAt: string, now: number) {
+  const hours = Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / HOUR));
+  if (hours < 1) return 'moins d’une heure';
+  if (hours < 24) return `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return `${days} jour${days > 1 ? 's' : ''}`;
+}
+/** « Aujourd’hui », « Hier », « lundi 7 décembre 2026 » : titres du classement par date. */
+export function dayLabel(value: string, now: number) {
+  const day = new Date(value).toDateString();
+  if (day === new Date(now).toDateString()) return 'Aujourd’hui';
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (day === yesterday.toDateString()) return 'Hier';
+  return new Date(value).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+}
 
 // Valeurs pour <input type="date"> / <input type="datetime-local"> (heure locale).
 const pad = (n: number) => String(n).padStart(2, '0');

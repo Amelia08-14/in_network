@@ -58,6 +58,7 @@ import {
   APPOINTMENT_LABEL,
   CHANNELS,
   CIRCUIT,
+  CLOSED_STAGES,
   dateFr,
   dateTimeFr,
   invoiceKind,
@@ -98,7 +99,7 @@ function statusLine(lead: LeadDetail): { tone: StatusTone; title: string; text: 
   const who = lead.assignedTo ? staffName(lead.assignedTo) : 'l’Office Manager';
   const pending = lead.quotes.find((q) => q.status === 'PENDING_APPROVAL');
   if (pending) return { tone: 'wait', title: 'En attente de validation', text: `Le devis ${pending.number} part au client dès qu’il est validé.` };
-  const late = lead.nextActionAt && new Date(lead.nextActionAt).getTime() < Date.now() && !['PAID', 'LOST', 'QUOTE_SENT'].includes(lead.stage);
+  const late = lead.nextActionAt && new Date(lead.nextActionAt).getTime() < Date.now() && !['PAID', 'LOST', 'ARCHIVED', 'QUOTE_SENT'].includes(lead.stage);
   switch (lead.stage) {
     case 'REGISTERED':
       return { tone: 'urgent', title: 'À prendre en charge', text: 'Ce prospect n’a encore personne pour le suivre.' };
@@ -188,7 +189,7 @@ export default function LeadPage() {
   if (!lead) return <EmptyState title="Lead introuvable" />;
 
   const me = access.userId;
-  const closed = lead.stage === 'PAID' || lead.stage === 'LOST';
+  const closed = CLOSED_STAGES.includes(lead.stage);
   const canWrite =
     access.allLeads ||
     lead.assignedToId === me ||
@@ -231,7 +232,16 @@ export default function LeadPage() {
 
       {/* Avancement : une frise numérotée, l'étape en cours bien visible. Elle
           avance seule avec les gestes du dossier (retour du 24/11/2026). */}
-      {lead.stage !== 'LOST' ? (
+      {lead.offerSentAt && (
+        <p className="rounded-2xl bg-brand-orange px-5 py-4 text-sm text-white">
+          <strong className="block font-heading text-base">Offre −15 % envoyée le {dateFr(lead.offerSentAt)}</strong>
+          E-mail au nom de {lead.contactName}, référence {lead.reference}. Réduction à appliquer si le client montre l’e-mail sur place.
+        </p>
+      )}
+
+      {lead.stage === 'ARCHIVED' ? (
+        <p className="rounded-xl bg-ink-900/[0.05] px-4 py-2.5 text-sm text-ink-700">Fiche archivée le {dateFr(lead.archivedAt)}. Rouvrez-la si le client revient.</p>
+      ) : lead.stage !== 'LOST' ? (
         <div className="rounded-2xl bg-white px-4 py-4 shadow-soft ring-1 ring-ink-900/8 sm:px-6">
           <p className="mb-3 text-xs font-semibold uppercase tracking-[0.12em] text-ink-500">
             Étape {Math.max(railIndex, 0) + 1} sur {RAIL.length}
@@ -396,7 +406,7 @@ export default function LeadPage() {
                 </p>
               )}
 
-              {lead.stage === 'LOST' && access.manageLeads && (
+              {(lead.stage === 'LOST' || lead.stage === 'ARCHIVED') && access.manageLeads && (
                 <Button size="sm" variant="outline" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
                   <RotateCcw className="h-4 w-4" /> Rouvrir le lead
                 </Button>
