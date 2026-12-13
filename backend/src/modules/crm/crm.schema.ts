@@ -316,4 +316,8 @@ export const taskBodySchema = z.object({ title: z.string().trim().min(1).max(190
 export const taskPatchSchema = z.object({ isDone: z.boolean() });
 
 // Offre aux clients Odoo : exactement les fiches que l'écran a montrées.
-export const odooOfferSendSchema = z.object({ ids: z.array(z.string().min(1)).min(1).max(5000) });
+export const odooOfferSendSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1).max(5000),
+  includeInProgress: z.boolean().optional(),
+  skipEmail: z.boolean().optional(),
+});

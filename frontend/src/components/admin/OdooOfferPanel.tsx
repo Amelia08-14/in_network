@@ -9,45 +9,60 @@ import { Modal } from '@/components/ui/modal';
 import { ErrorNote, errorMessage, Pill } from '@/components/admin/crm-ui';
 import { api } from '@/lib/admin-api';
 
-// Offre −15 % aux clients repris d'Odoo, puis archivage (demande du
-// 13/12/2026) : les destinataires et l'e-mail sont montrés avant l'envoi, et
-// les fiches laissées de côté le sont avec leur motif, à corriger une par une.
+// Offre −15 % aux clients repris d'Odoo, puis archivage de TOUTES leurs fiches
+// (décision du 13/12/2026). Ce qui va se passer est montré avant
+// l'envoi ; les dossiers avancés ne partent que si on coche la case.
 
-type SkipReason = 'IN_PROGRESS' | 'NO_EMAIL' | 'NO_FULL_NAME' | 'INTERRUPTED';
-interface Recipient {
+interface Prospect {
   id: string;
   reference: string;
   contactName: string;
-  companyName: string | null;
   email: string | null;
+  phone: string | null;
+  stageLabel: string;
+  inProgress: boolean;
+  willEmail: boolean;
 }
 interface Campaign {
   rate: number;
-  ready: Recipient[];
-  skipped: (Recipient & { phone: string | null; reason: SkipReason })[];
+  prospects: Prospect[];
   archived: number;
   emailConfigured: boolean;
   run: {
     running: boolean;
     total: number;
+    archived: number;
     sent: number;
     failures: { id: string; reference: string; contactName: string; email: string | null; error: string }[];
     stoppedReason: string | null;
   } | null;
 }
 
-const REASON: Record<SkipReason, string> = {
-  NO_EMAIL: 'Sans e-mail valable : à appeler, ou e-mail à ajouter',
-  NO_FULL_NAME: 'Nom ou prénom à compléter sur la fiche',
-  IN_PROGRESS: 'Dossier en cours (visite, devis ou facture) : non archivé',
-  INTERRUPTED: 'Envoi interrompu : vérifiez si le client a reçu l’e-mail',
-};
-const REASONS = Object.keys(REASON) as SkipReason[];
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
+
+function ProspectList({ title, list, stage }: { title: string; list: Prospect[]; stage?: boolean }) {
+  if (!list.length) return null;
+  return (
+    <details className="rounded-xl border border-ink-900/10 px-4 py-3">
+      <summary className="cursor-pointer text-sm font-semibold text-ink-900">
+        {title} <Pill className="ml-1">{list.length}</Pill>
+      </summary>
+      <ul className="mt-2 divide-y divide-ink-900/8 text-sm">
+        {list.map((l) => (
+          <li key={l.id} className="flex flex-wrap justify-between gap-x-4 py-2">
+            <Link href={`/admin/crm/leads/${l.id}`} className="font-medium text-ink-900 hover:underline">{l.contactName}</Link>
+            <span className="break-all text-ink-500">{stage ? `${l.stageLabel} · ` : ''}{l.email || l.phone || 'Sans coordonnées'}</span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 export function OdooOfferPanel() {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [withInProgress, setWithInProgress] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { data } = useQuery({
@@ -66,7 +81,7 @@ export function OdooOfferPanel() {
     onError: (e) => setError(errorMessage(e)),
   });
   const send = useMutation({
-    mutationFn: (ids: string[]) => api.post('/api/admin/crm/odoo-offer/send', { ids }),
+    mutationFn: (body: { ids: string[]; includeInProgress?: boolean; skipEmail?: boolean }) => api.post('/api/admin/crm/odoo-offer/send', body),
     onMutate: () => setError(null),
     onSuccess: () => {
       setOpen(false);
@@ -83,8 +98,13 @@ export function OdooOfferPanel() {
     wasRunning.current = running;
   }, [running, queryClient]);
 
-  if (!data || (!data.ready.length && !data.skipped.length && !data.run)) return null;
-  const { ready, skipped, run } = data;
+  if (!data || (!data.prospects.length && !data.run)) return null;
+  const { prospects, run } = data;
+  const inProgress = prospects.filter((l) => l.inProgress);
+  const regular = prospects.filter((l) => !l.inProgress);
+  const selected = withInProgress ? prospects : regular;
+  const emails = selected.filter((l) => l.willEmail).length;
+  const refused = (run?.failures ?? []).filter((f) => prospects.some((l) => l.id === f.id));
 
   return (
     <section aria-label="Offre aux clients Odoo" className="rounded-2xl border border-brand-blue/25 bg-brand-blue/[0.05] px-5 py-4">
@@ -95,36 +115,38 @@ export function OdooOfferPanel() {
             <h2 className="font-heading text-base font-bold text-ink-900">Clients Odoo : offre −{data.rate} %</h2>
             {running && run ? (
               <p role="status">
-                Envoi en cours : <strong className="tabular-nums">{run.sent}</strong> sur {run.total}. Vous pouvez quitter cette page.
+                En cours : <strong className="tabular-nums">{run.archived}</strong> fiches archivées sur {run.total}, {plural(run.sent, 'e-mail envoyé', 'e-mails envoyés')}. Vous pouvez quitter cette page.
               </p>
             ) : (
               <p>
-                {ready.length ? `${plural(ready.length, 'client')} à qui envoyer l’e-mail, puis archivage.` : 'Plus aucun e-mail à envoyer.'}
-                {skipped.length > 0 && ` ${plural(skipped.length, 'fiche')} à traiter à la main.`}
-                {data.archived > 0 && ` ${plural(data.archived, 'fiche déjà archivée', 'fiches déjà archivées')}.`}
+                {prospects.length ? `${plural(prospects.length, 'prospect')} Odoo à archiver.` : 'Tous les prospects Odoo sont archivés.'}
+                {data.archived > 0 && ` ${plural(data.archived, 'fiche archivée', 'fiches archivées')}, à retrouver dans Pipeline > Archivés.`}
               </p>
             )}
           </div>
         </div>
-        {!running && (
+        {!running && prospects.length > 0 && (
           <Button size="sm" onClick={() => setOpen(true)}>
-            {ready.length ? 'Vérifier et envoyer' : 'Voir les fiches restantes'}
+            Vérifier, envoyer et archiver
           </Button>
         )}
       </div>
-      {!running && run && (run.stoppedReason || run.failures.length > 0) && (
+      {!running && run && (run.stoppedReason || refused.length > 0) && (
         <div className="mt-3 rounded-xl bg-white px-4 py-3 text-sm text-ink-700" role="alert">
           {run.stoppedReason && <p className="font-semibold text-brand-orange">{run.stoppedReason}</p>}
-          {run.failures.length > 0 && (
+          {refused.length > 0 && (
             <>
-              <p>{plural(run.failures.length, 'e-mail refusé', 'e-mails refusés')}, fiches non archivées :</p>
+              <p>{plural(refused.length, 'e-mail refusé', 'e-mails refusés')}, fiches non archivées :</p>
               <ul className="mt-1 list-inside list-disc">
-                {run.failures.map((f) => (
+                {refused.map((f) => (
                   <li key={f.id}>
                     <Link href={`/admin/crm/leads/${f.id}`} className="font-medium hover:underline">{f.contactName}</Link> ({f.email})
                   </li>
                 ))}
               </ul>
+              <Button size="sm" variant="outline" className="mt-3" disabled={send.isPending} onClick={() => send.mutate({ ids: refused.map((f) => f.id), includeInProgress: true, skipEmail: true })}>
+                Archiver ces fiches sans e-mail
+              </Button>
             </>
           )}
         </div>
@@ -140,8 +162,8 @@ export function OdooOfferPanel() {
             <Button variant="outline" disabled={test.isPending} onClick={() => test.mutate()}>
               {test.isPending ? 'Envoi du test…' : 'M’envoyer un test'}
             </Button>
-            <Button disabled={!ready.length || send.isPending} onClick={() => send.mutate(ready.map((l) => l.id))}>
-              <Send className="h-4 w-4" /> Envoyer à {plural(ready.length, 'client')} et archiver
+            <Button disabled={!selected.length || send.isPending} onClick={() => send.mutate({ ids: selected.map((l) => l.id), includeInProgress: withInProgress })}>
+              <Send className="h-4 w-4" /> Envoyer {plural(emails, 'e-mail')} et archiver {plural(selected.length, 'fiche')}
             </Button>
           </>
         }
@@ -160,37 +182,17 @@ export function OdooOfferPanel() {
             </div>
           )}
 
-          <details className="rounded-xl border border-ink-900/10 px-4 py-3" open={ready.length > 0 && ready.length <= 10}>
-            <summary className="cursor-pointer text-sm font-semibold text-ink-900">{plural(ready.length, 'destinataire')}</summary>
-            <ul className="mt-2 divide-y divide-ink-900/8 text-sm">
-              {ready.map((l) => (
-                <li key={l.id} className="flex flex-wrap justify-between gap-x-4 py-2">
-                  <Link href={`/admin/crm/leads/${l.id}`} className="font-medium text-ink-900 hover:underline">{l.contactName}</Link>
-                  <span className="break-all text-ink-500">{l.email}</span>
-                </li>
-              ))}
-            </ul>
-          </details>
-
-          {REASONS.map((reason) => {
-            const list = skipped.filter((l) => l.reason === reason);
-            if (!list.length) return null;
-            return (
-              <details key={reason} className="rounded-xl border border-ink-900/10 px-4 py-3">
-                <summary className="cursor-pointer text-sm font-semibold text-ink-900">
-                  {REASON[reason]} <Pill className="ml-1">{list.length}</Pill>
-                </summary>
-                <ul className="mt-2 divide-y divide-ink-900/8 text-sm">
-                  {list.map((l) => (
-                    <li key={l.id} className="flex flex-wrap justify-between gap-x-4 py-2">
-                      <Link href={`/admin/crm/leads/${l.id}`} className="font-medium text-ink-900 hover:underline">{l.contactName}</Link>
-                      <span className="break-all text-ink-500">{l.email || l.phone || 'Sans coordonnées'}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            );
-          })}
+          <ProspectList title="Reçoivent l’e-mail, puis sont archivés" list={regular.filter((l) => l.willEmail)} />
+          <ProspectList title="Archivés sans e-mail (pas d’adresse valable)" list={regular.filter((l) => !l.willEmail)} />
+          {inProgress.length > 0 && (
+            <div className="space-y-2">
+              <ProspectList title="Dossiers en cours (visite, devis ou facture)" list={inProgress} stage />
+              <label className="flex items-start gap-2 text-sm text-ink-700">
+                <input type="checkbox" className="mt-0.5 h-4 w-4" checked={withInProgress} onChange={(e) => setWithInProgress(e.target.checked)} />
+                <span>Archiver aussi ces dossiers en cours. Ils reçoivent la même offre et leurs relances de devis s’arrêtent.</span>
+              </label>
+            </div>
+          )}
         </div>
       </Modal>
     </section>

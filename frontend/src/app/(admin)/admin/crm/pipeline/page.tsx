@@ -4,7 +4,7 @@ import { Suspense, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Building2, CalendarClock, Columns3, Inbox, LayoutList, Plus, Send } from 'lucide-react';
+import { Archive, ArrowRight, Building2, CalendarClock, Columns3, Inbox, LayoutList, Plus, Send } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
@@ -18,7 +18,7 @@ import { HUE } from '@/lib/palette';
 import { useNow } from '@/lib/use-now';
 import type { LeadCircuit, LeadKind, LeadListItem, LeadPipeline, LeadQueue, LeadStage } from '@/types/crm';
 
-type View = 'kanban' | 'list';
+type View = 'kanban' | 'list' | 'archived';
 
 // Colonnes du suivi : du lead confié jusqu'au devis confirmé. L'entrée
 // (aiguillage, attribution) se fait dans « À aiguiller » ; les étapes avancent
@@ -39,7 +39,7 @@ const QUEUE_LABEL: Record<LeadQueue, string> = {
 function Pipeline() {
   const access = useCrmAccess();
   const initial = useSearchParams();
-  const [view, setView] = useState<View>('kanban');
+  const [view, setView] = useState<View>(initial.get('view') === 'archived' ? 'archived' : 'kanban');
   const [search, setSearch] = useState('');
   const [assignee, setAssignee] = useState(initial.get('assignee') ?? '');
   const [circuit, setCircuit] = useState<'' | LeadCircuit>('');
@@ -57,6 +57,7 @@ function Pipeline() {
   if (pipeline) params.set('pipeline', pipeline);
   if (kind) params.set('kind', kind);
   if (queue) params.set('queue', queue);
+  if (view === 'archived') params.set('stage', 'ARCHIVED');
 
   const { data: leads, isLoading } = useQuery({
     queryKey: ['crm-leads', params.toString()],
@@ -81,7 +82,7 @@ function Pipeline() {
   const overdue = (lead: LeadListItem) => Boolean(lead.nextActionAt) && new Date(lead.nextActionAt!).getTime() < now && !CLOSED_STAGES.includes(lead.stage);
   // Même règle que « Nouveaux prospects » : arrivé chez l'Office Manager, pas encore traité.
   const untreatedLate = (lead: LeadListItem) => lead.stage === 'ASSIGNED' && lead.circuit === 'OFFICE_MANAGER' && !lead.followUpReturnedAt && isLate(lead.createdAt, now);
-  const listLeads = (leads ?? []).filter((l) => closed || !CLOSED_STAGES.includes(l.stage));
+  const listLeads = (leads ?? []).filter((l) => view === 'archived' || closed || !CLOSED_STAGES.includes(l.stage));
 
   return (
     <div className="space-y-6">
@@ -155,7 +156,7 @@ function Pipeline() {
           ))}
         </Select>
         <div className="ml-auto inline-flex rounded-xl border border-ink-900/10 bg-white p-1" role="group" aria-label="Affichage">
-          {([['kanban', 'Colonnes', Columns3], ['list', 'Liste', LayoutList]] as const).map(([value, label, Icon]) => (
+          {([['kanban', 'Colonnes', Columns3], ['list', 'Liste', LayoutList], ['archived', 'Archivés', Archive]] as const).map(([value, label, Icon]) => (
             <button
               key={value}
               type="button"
@@ -181,7 +182,10 @@ function Pipeline() {
       {isLoading ? (
         <p className="text-sm text-ink-500">Chargement…</p>
       ) : !leads || leads.length === 0 ? (
-        <EmptyState title="Aucun lead" description="Aucun dossier ne correspond à ces filtres." />
+        <EmptyState
+          title={view === 'archived' ? 'Aucun prospect archivé' : 'Aucun lead'}
+          description={view === 'archived' ? 'Les prospects archivés restent consultables ici et peuvent être rouverts.' : 'Aucun dossier ne correspond à ces filtres.'}
+        />
       ) : view === 'kanban' ? (
         <div className="-mx-4 overflow-x-auto px-4 pb-4 md:mx-0 md:px-0">
           <div className="flex min-w-max gap-4">
@@ -256,9 +260,15 @@ function Pipeline() {
         </div>
       ) : (
         <div className="space-y-2">
-          <label className="inline-flex items-center gap-2 text-sm text-ink-600">
-            <input type="checkbox" checked={closed} onChange={(e) => setClosed(e.target.checked)} className="h-4 w-4" /> Inclure les dossiers clos (gagnés, perdus, archivés trouvés par la recherche)
-          </label>
+          {view === 'archived' ? (
+            <p className="text-sm text-ink-600">
+              {listLeads.length} prospect{listLeads.length > 1 ? 's' : ''} archivé{listLeads.length > 1 ? 's' : ''}. Ouvrez une fiche pour la consulter ou la rouvrir.
+            </p>
+          ) : (
+            <label className="inline-flex items-center gap-2 text-sm text-ink-600">
+              <input type="checkbox" checked={closed} onChange={(e) => setClosed(e.target.checked)} className="h-4 w-4" /> Inclure les dossiers clos (gagnés, perdus, archivés trouvés par la recherche)
+            </label>
+          )}
           <div className="overflow-x-auto rounded-2xl border border-ink-900/8 bg-white shadow-soft">
             <table className="w-full min-w-[900px] text-sm">
               <thead className="border-b border-ink-900/8 text-left text-xs uppercase tracking-wide text-ink-500">
@@ -268,7 +278,7 @@ function Pipeline() {
                   <th className="px-4 py-3">Origine</th>
                   <th className="px-4 py-3 text-right">Montant</th>
                   <th className="px-4 py-3">Intervenant</th>
-                  <th className="px-4 py-3">Prochaine action</th>
+                  <th className="px-4 py-3">{view === 'archived' ? 'Archivé le' : 'Prochaine action'}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-900/8">
@@ -295,7 +305,16 @@ function Pipeline() {
                         <Avatar user={lead.assignedTo} /> <span className="text-ink-600">{staffName(lead.assignedTo)}</span>
                       </span>
                     </td>
-                    <td className={cn('px-4 py-3', overdue(lead) ? 'font-semibold text-brand-orange' : 'text-ink-600')}>{dateFr(lead.nextActionAt)}</td>
+                    <td className={cn('px-4 py-3', overdue(lead) ? 'font-semibold text-brand-orange' : 'text-ink-600')}>
+                      {view === 'archived' ? (
+                        <>
+                          {dateFr(lead.archivedAt)}
+                          <span className="block text-xs text-ink-500">{lead.offerSentAt ? 'Offre −15 % envoyée' : 'Sans e-mail'}</span>
+                        </>
+                      ) : (
+                        dateFr(lead.nextActionAt)
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

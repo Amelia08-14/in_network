@@ -206,7 +206,7 @@ crmRouter.post('/odoo-offer/test', asyncHandler(async (req, res) => ok(res, awai
 crmRouter.post(
   '/odoo-offer/send',
   validate({ body: s.odooOfferSendSchema }),
-  asyncHandler(async (req, res) => ok(res, await offer.startOfferCampaign(req.body.ids, req.user!.id), 202)),
+  asyncHandler(async (req, res) => ok(res, await offer.startOfferCampaign(req.body, req.user!.id), 202)),
 );
 
 crmRouter.get('/automations/rules', (_req, res) => ok(res, AUTOMATION_RULES));

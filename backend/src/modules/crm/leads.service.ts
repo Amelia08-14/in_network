@@ -425,8 +425,10 @@ export async function updateLead(id: string, patch: Partial<Omit<LeadInput, 'cir
 /** Fait avancer un lead sans jamais le faire reculer ni rouvrir un lead clos. */
 export async function advanceStageTo(id: string, stage: LeadStage, actorId?: string | null) {
   const lead = await prisma.lead.findUnique({ where: { id } });
-  if (!lead || CLOSED_STAGES.includes(lead.stage)) return;
-  if (STAGE_ORDER.indexOf(stage) <= STAGE_ORDER.indexOf(lead.stage)) return;
+  if (!lead) return;
+  // Une fiche archivée ne se rouvre que si le client accepte son devis ou paie.
+  const revived = lead.stage === 'ARCHIVED' && (stage === 'CONFIRMED' || stage === 'PAID');
+  if (!revived && (CLOSED_STAGES.includes(lead.stage) || STAGE_ORDER.indexOf(stage) <= STAGE_ORDER.indexOf(lead.stage))) return;
   const now = new Date();
   await prisma.lead.update({
     where: { id },

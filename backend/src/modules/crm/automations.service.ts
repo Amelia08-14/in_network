@@ -86,7 +86,7 @@ export async function runAutomations(now = new Date()): Promise<AutomationResult
 
   // 2. Relance automatique des devis sans réponse (email au client + alerte commercial).
   const quotes = await prisma.quote.findMany({
-    where: { status: 'SENT', reminderCount: { lt: AUTOMATION_RULES.quoteMaxReminders }, sentAt: { not: null } },
+    where: { status: 'SENT', reminderCount: { lt: AUTOMATION_RULES.quoteMaxReminders }, sentAt: { not: null }, lead: { stage: { not: 'ARCHIVED' } } },
     include: { lead: { select: { id: true, email: true, contactName: true, assignedToId: true } } },
   });
   for (const quote of quotes) {
