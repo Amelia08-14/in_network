@@ -58,3 +58,11 @@ export function sortServices(services: ServiceCatalogItem[]): ServiceCatalogItem
     (a, b) => rank(a.category) - rank(b.category) || option(a.slug) - option(b.slug) || byPrice(a, b) || a.title.localeCompare(b.title, 'fr'),
   );
 }
+
+// Les descriptions du catalogue sont « une phrase d'introduction, puis des puces ("• …") ».
+export function splitDescription(description: string) {
+  const lines = description.split('\n').map((line) => line.trim()).filter(Boolean);
+  const bullets = lines.filter((line) => line.startsWith('•')).map((line) => line.replace(/^•\s*/, ''));
+  const intro = lines.filter((line) => !line.startsWith('•')).join(' ');
+  return { intro, bullets };
+}

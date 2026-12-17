@@ -22,7 +22,8 @@
     "matching:diagnostic": "tsx prisma/matching-diagnostic.ts",
     "lint": "eslint src --ext .ts",
     "crm:reset": "tsx prisma/crm-reset.ts",
-    "crm:import-odoo": "tsx prisma/import-odoo.ts"
+    "crm:import-odoo": "tsx prisma/import-odoo.ts",
+    "crm:import-clients": "tsx prisma/import-clients.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

@@ -37,7 +37,7 @@ function splitName(contactName: string) {
  */
 export async function ensureMemberAccount(
   leadId: string,
-  options: { intro?: string } = {},
+  options: { intro?: string; /** Créer l'espace sans envoyer les accès (import de clients, cf. prisma/import-clients.ts). */ silent?: boolean } = {},
 ): Promise<string | null> {
   const lead = await prisma.lead.findUnique({ where: { id: leadId } });
   if (!lead) return null;
@@ -70,6 +70,12 @@ export async function ensureMemberAccount(
     select: { id: true },
   });
   await prisma.lead.update({ where: { id: leadId }, data: { userId: user.id } });
+  if (options.silent) {
+    // Le client choisira son mot de passe (« Mot de passe oublié ») après la
+    // campagne « Votre espace IN NETWORK ».
+    await logActivity(leadId, { content: `Espace membre créé pour ${lead.email}, sans e-mail : ses accès lui seront présentés par la campagne « Votre espace IN NETWORK ».` });
+    return user.id;
+  }
   await logActivity(leadId, { content: `Espace membre créé pour ${lead.email} : ses accès lui sont envoyés par e-mail.` });
   sendCredentialsEmail({
     to: lead.email,

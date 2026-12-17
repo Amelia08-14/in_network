@@ -76,9 +76,26 @@ export async function getHome(scope: StaffScope) {
     queue({ key: 'to_dispatch', group: 'Prospects', label: 'Prospects sans intervenant', hint: 'À prendre en charge', href: '/admin/crm/entrants' }, prisma.lead.count({ where: and(scoped, queueWhere('to_dispatch')) }));
   }
   if (scope.officeManager || scope.direction) {
-    queue(
-      { key: 'new_leads', group: 'Prospects', label: 'Nouveaux prospects à appeler', hint: 'Comprendre leur besoin, proposer une visite', href: '/admin/crm/entrants', alert: true },
-      prisma.lead.count({ where: { assignedToId: me, circuit: 'OFFICE_MANAGER', stage: 'ASSIGNED' } }),
+    // Le rappel précise les retards : orange après 24 h, rouge après 48 h
+    // (mêmes seuils que « Nouveaux prospects », demande du 16/12/2026).
+    const fresh = { assignedToId: me, circuit: 'OFFICE_MANAGER' as const, stage: 'ASSIGNED' as const, followUpReturnedAt: null };
+    tasks.push(
+      Promise.all([
+        prisma.lead.count({ where: { assignedToId: me, circuit: 'OFFICE_MANAGER', stage: 'ASSIGNED' } }),
+        prisma.lead.count({ where: { ...fresh, createdAt: { lte: new Date(now.getTime() - 2 * DAY) } } }),
+        prisma.lead.count({ where: { ...fresh, createdAt: { lte: new Date(now.getTime() - DAY), gt: new Date(now.getTime() - 2 * DAY) } } }),
+      ]).then(([count, red, orange]) => {
+        const late = [red && `${red} depuis plus de 48 h`, orange && `${orange} depuis plus de 24 h`].filter(Boolean).join(', ');
+        return {
+          key: 'new_leads',
+          group: 'Prospects' as const,
+          label: 'Nouveaux prospects à appeler',
+          hint: late ? `Non traités : ${late}` : 'Comprendre leur besoin, proposer une visite',
+          href: '/admin/crm/entrants',
+          alert: true,
+          count,
+        };
+      }),
     );
   }
   if (scope.salesManager || scope.direction) {

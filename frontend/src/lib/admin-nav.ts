@@ -25,6 +25,7 @@ import {
   SlidersHorizontal,
   ShieldCheck,
   LayoutDashboard,
+  Megaphone,
 } from 'lucide-react';
 import type { AdminNavItem } from '@/components/layout/AdminShell';
 
@@ -70,6 +71,8 @@ export const NAV_ITEMS: NavEntry[] = [
   { href: '/admin/lancements', label: 'Services clients', icon: PackageCheck, resource: 'fulfilment', section: 'Clients' },
   // Messagerie avec les membres : visible de tous, chaque rôle n'y voit que son service.
   { href: '/admin/messagerie', label: 'Messagerie membres', icon: MessagesSquare, alwaysVisible: true, section: 'Clients' },
+  // Campagnes e-mailing (16/12/2026) : modèles chartés, envois groupés aux clients.
+  { href: '/admin/campagnes', label: 'Campagnes e-mailing', icon: Megaphone, resource: 'crm', manageLeadsOnly: true, section: 'Clients' },
   { href: '/admin/membres', label: 'Membres', icon: Users, resource: 'members', section: 'Clients' },
   { href: '/admin/entreprises', label: 'Entreprises', icon: Landmark, resource: 'companies', section: 'Clients' },
   { href: '/admin/reservations', label: 'Réservations', icon: CalendarCheck, resource: 'bookings', section: 'Clients' },

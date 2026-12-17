@@ -280,9 +280,22 @@ export const dateTimeFr = (value: string | Date | null | undefined) =>
   value ? new Date(value).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
 
 // Nouveau prospect non traité : il passe à l'orange 24 h après son arrivée
-// (demande du 13/12/2026).
+// (demande du 13/12/2026), puis au rouge au-delà de 48 h (demande du 16/12/2026).
 const HOUR = 3600 * 1000;
-export const isLate = (createdAt: string, now: number) => now > 0 && now - new Date(createdAt).getTime() >= 24 * HOUR;
+export type Lateness = 'none' | 'orange' | 'red';
+export function lateness(createdAt: string, now: number): Lateness {
+  if (now <= 0) return 'none';
+  const waited = now - new Date(createdAt).getTime();
+  if (waited >= 48 * HOUR) return 'red';
+  if (waited >= 24 * HOUR) return 'orange';
+  return 'none';
+}
+export const isLate = (createdAt: string, now: number) => lateness(createdAt, now) !== 'none';
+/** Couleurs des cartes en retard : orange franc (24 h), rouge (48 h). */
+export const LATE_STYLE: Record<Exclude<Lateness, 'none'>, { card: string; edge: string; chip: string; text: string }> = {
+  orange: { card: 'border-orange-400 bg-orange-100 ring-1 ring-orange-400 hover:border-orange-500', edge: 'border-orange-400 border-l-orange-500 bg-orange-100', chip: 'bg-orange-400 text-ink-900', text: 'text-orange-900' },
+  red: { card: 'border-red-500 bg-red-100 ring-1 ring-red-500 hover:border-red-600', edge: 'border-red-500 border-l-red-600 bg-red-100', chip: 'bg-red-600 text-white', text: 'text-red-800' },
+};
 /** « 5 h », « 2 jours » : depuis combien de temps le prospect attend. */
 export function waitingFor(createdAt: string, now: number) {
   const hours = Math.max(0, Math.floor((now - new Date(createdAt).getTime()) / HOUR));

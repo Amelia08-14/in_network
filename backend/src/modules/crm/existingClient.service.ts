@@ -46,6 +46,8 @@ export interface ExistingClientInput {
   clientSince: Date;
   vatExempt: boolean;
   createAccount: boolean;
+  /** false : espace créé sans envoyer les accès (import en masse). */
+  sendAccess?: boolean;
   history?: string | null;
   services: ExistingServiceInput[];
 }
@@ -86,6 +88,7 @@ export async function registerExistingClient(leadId: string, input: ExistingClie
   let memberId = lead.userId;
   if (input.createAccount) {
     memberId = await ensureMemberAccount(leadId, {
+      silent: input.sendAccess === false,
       intro: 'Vous êtes client d’IN NETWORK : votre espace membre est ouvert. Vous y retrouvez vos services, leurs échéances, vos documents et l’équipe IN NETWORK.',
     });
   } else if (!memberId) {

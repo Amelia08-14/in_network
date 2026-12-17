@@ -20,12 +20,21 @@ interface NavGroup {
   items: NavGroupItem[];
 }
 
-// Ordre du parcours d'un visiteur : ce que l'on propose (services & tarifs ne
-// font qu'une page), la communauté (annuaire, experts, partenaires regroupés
+// Ordre du parcours d'un visiteur : ce que l'on propose (services & tarifs, avec
+// en sous-menu salles et services aux entreprises ; « Depuis l'étranger » a sa
+// page depuis le 16/12/2026), la communauté (annuaire, experts, partenaires regroupés
 // sous « Le réseau »), la vie du lieu, puis qui nous sommes et comment nous
 // joindre.
 const NAV: (NavLink | NavGroup)[] = [
-  { href: '/services', label: 'Services & tarifs' },
+  {
+    label: 'Services & tarifs',
+    items: [
+      { href: '/services', label: 'Abonnements, espaces et offres', description: 'Abonnement annuel, espaces au mois, nos offres' },
+      { href: '/services#salles', label: 'Salles de réunion', description: 'Réunions, formations et événements' },
+      { href: '/services#services', label: 'Services aux entreprises', description: 'Secrétariat, création, accompagnement' },
+    ],
+  },
+  { href: '/depuis-l-etranger', label: 'Depuis l’étranger' },
   {
     label: 'Le réseau',
     items: [
@@ -41,7 +50,7 @@ const NAV: (NavLink | NavGroup)[] = [
 
 const isGroup = (entry: NavLink | NavGroup): entry is NavGroup => 'items' in entry;
 const isActive = (pathname: string | null, href: string) =>
-  pathname === href || Boolean(pathname?.startsWith(href + '/'));
+  !href.includes('#') && (pathname === href || Boolean(pathname?.startsWith(href + '/')));
 
 // Nav flottante détachée du haut (glass pill) — plus une barre pleine
 // largeur collée en haut de page. Le contenu compense via pt-28/pt-32 sur

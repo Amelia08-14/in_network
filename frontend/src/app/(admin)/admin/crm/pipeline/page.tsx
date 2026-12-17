@@ -12,7 +12,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { LeadFormModal } from '@/components/admin/LeadFormModal';
 import { AssigneeOptions, Avatar, CircuitBadge, KindBadge, PageTitle, Pill, PriorityBadge, StageBadge, useCrmAccess, useStaff } from '@/components/admin/crm-ui';
 import { api } from '@/lib/admin-api';
-import { CIRCUIT, CLOSED_STAGES, dateFr, isLate, KIND, money, originLabel, PIPELINE, STAGES, staffName, waitingFor } from '@/lib/crm';
+import { CIRCUIT, CLOSED_STAGES, dateFr, KIND, LATE_STYLE, lateness, money, originLabel, PIPELINE, STAGES, staffName, waitingFor } from '@/lib/crm';
 import { cn } from '@/lib/utils';
 import { HUE } from '@/lib/palette';
 import { useNow } from '@/lib/use-now';
@@ -81,7 +81,12 @@ function Pipeline() {
 
   const overdue = (lead: LeadListItem) => Boolean(lead.nextActionAt) && new Date(lead.nextActionAt!).getTime() < now && !CLOSED_STAGES.includes(lead.stage);
   // Même règle que « Nouveaux prospects » : arrivé chez l'Office Manager, pas encore traité.
-  const untreatedLate = (lead: LeadListItem) => lead.stage === 'ASSIGNED' && lead.circuit === 'OFFICE_MANAGER' && !lead.followUpReturnedAt && isLate(lead.createdAt, now);
+  // Orange après 24 h, rouge après 48 h.
+  const untreatedLate = (lead: LeadListItem) => {
+    if (lead.stage !== 'ASSIGNED' || lead.circuit !== 'OFFICE_MANAGER' || lead.followUpReturnedAt) return null;
+    const level = lateness(lead.createdAt, now);
+    return level === 'none' ? null : LATE_STYLE[level];
+  };
   const listLeads = (leads ?? []).filter((l) => view === 'archived' || closed || !CLOSED_STAGES.includes(l.stage));
 
   return (
@@ -205,7 +210,7 @@ function Pipeline() {
                   </header>
                   <ul className="space-y-2.5">
                     {items.map((lead) => (
-                      <li key={lead.id} className={cn('rounded-xl border border-l-4 border-ink-900/8 bg-white p-3 shadow-soft', HUE[stage.tone].edge, untreatedLate(lead) && 'border-orange-400 border-l-orange-500 bg-orange-100')}>
+                      <li key={lead.id} className={cn('rounded-xl border border-l-4 border-ink-900/8 bg-white p-3 shadow-soft', HUE[stage.tone].edge, untreatedLate(lead)?.edge)}>
                         <Link href={`/admin/crm/leads/${lead.id}`} className="block">
                           <p className="flex items-center justify-between gap-2 text-[11px] font-semibold tracking-wide text-ink-400">
                             {lead.reference}
@@ -233,7 +238,7 @@ function Pipeline() {
                           </span>
                         </div>
                         {lead.stage === 'ASSIGNED' && (
-                          <p className={cn('mt-2 text-xs', untreatedLate(lead) ? 'font-semibold text-orange-900' : 'text-ink-500')}>
+                          <p className={cn('mt-2 text-xs', untreatedLate(lead) ? cn('font-semibold', untreatedLate(lead)!.text) : 'text-ink-500')}>
                             Reçu le {dateFr(lead.createdAt)}
                             {untreatedLate(lead) && ` · non traité depuis ${waitingFor(lead.createdAt, now)}`}
                           </p>

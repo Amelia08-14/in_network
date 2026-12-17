@@ -19,6 +19,7 @@ import { assertCanManage, assertLeadAccess, attachScope, requireScope } from './
 import { prisma } from '../../lib/prisma';
 import { ApiError } from '../../utils/apiResponse';
 import * as offer from './odooOffer.service';
+import { campaignsRouter } from '../campaigns/campaigns.routes';
 import * as s from './crm.schema';
 
 // Routes montées sous /api/admin (cf. admin.routes.ts) : l'accès est déjà
@@ -187,6 +188,9 @@ crmRouter.delete(
     res.status(204).send();
   }),
 );
+
+// Campagnes e-mailing (cf. modules/campaigns).
+crmRouter.use('/campaigns', campaignsRouter);
 
 // Offre −15 % aux clients repris d'Odoo, puis archivage (cf. odooOffer.service.ts).
 crmRouter.use('/odoo-offer', (req, _res, next) => {

@@ -139,7 +139,7 @@ export default function DashboardOverviewPage() {
     <div className="space-y-8">
       <div className="relative overflow-hidden rounded-2xl bg-ink-900 p-6 text-white shadow-soft-lg sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-[0.16em] text-brand-orange">Espace membre</p>
-        <h1 className="mt-2 font-heading text-2xl font-bold sm:text-3xl">Bonjour{data.firstName ? ` ${data.firstName}` : ''}</h1>
+        <h1 className="mt-2 font-heading text-2xl font-bold text-white sm:text-3xl">Bonjour{data.firstName ? ` ${data.firstName}` : ''}</h1>
         <p className="mt-2 max-w-2xl text-sm text-white/75">
           {data.memberSince ? `Membre IN NETWORK depuis le ${dateFr(data.memberSince)}. ` : ''}
           {data.services.active} service{data.services.active > 1 ? 's' : ''} actif{data.services.active > 1 ? 's' : ''}

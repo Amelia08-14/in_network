@@ -12,7 +12,6 @@ import {
   Clock,
   Coffee,
   Compass,
-  Globe2,
   Headphones,
   LayoutGrid,
   Wifi,
@@ -37,7 +36,7 @@ import { AddTierRow, AddToCartButton } from '@/components/features/AddToCartButt
 import { ServicesFilterGrid } from '@/components/features/ServicesFilterGrid';
 import { Faq, type FaqItem } from '@/components/features/Faq';
 import { serverGet } from '@/lib/server-api';
-import { byPrice } from '@/lib/services-order';
+import { byPrice, splitDescription } from '@/lib/services-order';
 import { cn } from '@/lib/utils';
 import { ROOF_SITE } from '@/lib/site-info';
 import { CURRENCY, formatDa, formatNumber } from '@/lib/money';
@@ -57,17 +56,18 @@ export const metadata = {
 };
 
 // Services et tarifs sont une seule et même offre : une page, des blocs ancrés.
+// Ordre du 16/12/2026 : abonnement, espaces au mois, puis nos offres ; les packs
+// « Depuis l'étranger » ont leur propre page (/depuis-l-etranger).
 // L'ancienne page /tarifs redirige ici (cf. next.config.mjs). Contenu : catalogue
 // IN NETWORK du 25/10/2026 et audit du site (accroches, bénéfices clients).
 
 const SECTIONS: { id: string; label: string; hue: Hue }[] = [
-  { id: 'offres', label: 'Nos offres', hue: 'orange' },
   { id: 'abonnements', label: 'Abonnement annuel', hue: 'ink' },
   { id: 'espaces', label: 'Espaces au mois', hue: 'blue' },
+  { id: 'offres', label: 'Nos offres', hue: 'orange' },
   { id: 'bureaux', label: 'Bureaux privés', hue: 'orange' },
   { id: 'salles', label: 'Salles de réunion', hue: 'ink' },
   { id: 'services', label: 'Services aux entreprises', hue: 'blue' },
-  { id: 'etranger', label: 'Depuis l’étranger', hue: 'ink' },
   { id: 'lieu', label: 'Le lieu', hue: 'orange' },
   { id: 'faq', label: 'Questions fréquentes', hue: 'ink' },
 ];
@@ -206,13 +206,6 @@ const FAQ_ITEMS: FaqItem[] = [
   },
 ];
 
-// Les descriptions du catalogue sont « une phrase d'introduction, puis des puces ("• …") ».
-function splitDescription(description: string) {
-  const lines = description.split('\n').map((line) => line.trim()).filter(Boolean);
-  const bullets = lines.filter((line) => line.startsWith('•')).map((line) => line.replace(/^•\s*/, ''));
-  const intro = lines.filter((line) => !line.startsWith('•')).join(' ');
-  return { intro, bullets };
-}
 
 // « 9 atouts qui font la différence » (catalogue du 25/10/2026).
 const VENUE_ASSETS: { icon: typeof Clock; title: string; text: string }[] = [
@@ -277,7 +270,7 @@ export default async function ServicesPage() {
     serverGet<ServiceCatalogItem[]>('/api/services', 3600, [], 'services'),
   ]);
   // Formules mensuelles / bureaux privés / abonnement annuel / add-on domiciliation ;
-  // offres par besoin, packs « depuis l'étranger » et services à la carte.
+  // offres par besoin et services à la carte (les packs « depuis l'étranger » ont leur page).
   const monthly = allPlans.filter((plan) => plan.billingCycle !== 'ANNUAL');
   const officePlans = monthly.filter(isPrivateOffice).sort((a, b) => Number(a.price) - Number(b.price));
   // Chaque partie est présentée du moins cher au plus cher (demande cliente 26/10/2026).
@@ -285,14 +278,13 @@ export default async function ServicesPage() {
   const annualPlans = allPlans.filter((plan) => plan.billingCycle === 'ANNUAL' && plan.name.startsWith('Abonnement annuel')).sort((a, b) => Number(a.price) - Number(b.price));
   const domiciliationAddon = allPlans.find((plan) => plan.name.startsWith('Option domiciliation'));
   const offers = allServices.filter((service) => service.category === 'OFFRE').sort(byPrice);
-  const packs = allServices.filter((service) => service.category === 'DIASPORA').sort((a, b) => byPrice(a, b) || a.slug.localeCompare(b.slug));
   const services = allServices.filter((service) => service.category !== 'OFFRE' && service.category !== 'DIASPORA');
   // Bureaux nommés, rangés par tarif (un tarif = une taille de bureau).
   const officesFor = (plan: MembershipPlan) =>
     offices
       .filter((office) => office.monthlyRate !== null && Number(office.monthlyRate) === Number(plan.price))
       .sort((a, b) => officeRank(a.name) - officeRank(b.name));
-  const sections = SECTIONS.filter((s) => (s.id !== 'abonnements' || annualPlans.length > 0) && (s.id !== 'bureaux' || officePlans.length > 0) && (s.id !== 'salles' || rooms.length > 0) && (s.id !== 'etranger' || packs.length > 0));
+  const sections = SECTIONS.filter((s) => (s.id !== 'abonnements' || annualPlans.length > 0) && (s.id !== 'bureaux' || officePlans.length > 0) && (s.id !== 'salles' || rooms.length > 0));
   const number = (id: string) => sections.findIndex((s) => s.id === id);
 
   return (
@@ -344,76 +336,10 @@ export default async function ServicesPage() {
       <Container className="pb-24">
         <SectionNav sections={sections.map((section) => ({ id: section.id, label: section.label, dotClass: HUE[section.hue].solid }))} />
 
-        <section id="offres" className={blockClass()}>
-          <BlockHeading
-            n={number('offres') + 1}
-            hue="orange"
-            title="Nos offres"
-            lead="Construites par besoin : chacune regroupe les services les plus utiles à un profil ou à un objectif précis, pour démarrer vite et payer juste."
-          />
-
-          {offers.length === 0 ? (
-            <EmptyState title="Offres en cours de finalisation" description="Contactez-nous pour connaître nos offres actuelles." />
-          ) : (
-            // Une offre par bloc (retours cliente du 05/11/2026 : présentation plus
-            // claire qu'une grille de cartes de hauteurs inégales). Lignes « ! » du
-            // catalogue = mention importante, en rouge (validité, public réservé).
-            <ScrollReveal stagger={80} className="flex flex-col gap-5">
-              {offers.map((offer) => {
-                const { intro, bullets } = splitDescription(offer.description);
-                const quote = bullets.find((line) => line.startsWith('«'));
-                const audience = bullets.find((line) => line.startsWith('Pour :'));
-                const alerts = bullets.filter((line) => line.startsWith('!')).map((line) => line.replace(/^!\s*/, ''));
-                const points = bullets.filter((line) => line !== quote && line !== audience && !line.startsWith('!'));
-                return (
-                  <Card key={offer.id} accent="orange" className="overflow-hidden">
-                    <div className="grid lg:grid-cols-[1fr_1.2fr_340px]">
-                      <div className="flex flex-col gap-3 p-5 md:p-6">
-                        <h3 className="font-heading text-xl font-bold text-ink-900">{offer.title}</h3>
-                        {audience && <p className="text-xs font-semibold uppercase tracking-wide text-brand-orange">{audience.replace('Pour : ', 'Pour ')}</p>}
-                        <p className="text-sm leading-relaxed text-ink-600">{intro}</p>
-                        {alerts.map((alert) => (
-                          <p key={alert} className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200">
-                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {alert}
-                          </p>
-                        ))}
-                      </div>
-                      <div className="flex flex-col gap-3 border-t border-dashed border-ink-900/10 p-5 md:p-6 lg:border-l lg:border-t-0">
-                        {points.length > 0 && (
-                          <ul className="space-y-2 text-sm text-ink-600">
-                            {points.map((point) => (
-                              <li key={point} className="flex items-start gap-2">
-                                <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-orange" /> {point}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {quote && <p className="mt-auto text-sm italic text-ink-500">{quote}</p>}
-                      </div>
-                      <div className="flex flex-col justify-center gap-2 border-t border-ink-900/8 bg-brand-orange/[0.04] p-5 md:p-6 lg:border-l lg:border-t-0">
-                        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-500">Tarif</p>
-                        {(offer.pricingTiers ?? []).map((tier) => (
-                          <AddTierRow
-                            key={tier.label}
-                            label={tier.label}
-                            price={tier.price}
-                            item={{ targetType: 'SERVICE', targetId: offer.id, title: offer.title, tierLabel: tier.label, price: tier.price, category: offer.category }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
-            </ScrollReveal>
-          )}
-
-        </section>
-
         {/* Abonnement annuel : à part des cinq offres (demande cliente 26/10/2026) —
             une carte de membre de l'écosystème, sur un bandeau bleu nuit. */}
         {annualPlans.length > 0 && (
-          <section id="abonnements" className="relative mt-12 scroll-mt-44 overflow-hidden rounded-[2rem] bg-ink-900 p-6 md:p-10">
+          <section id="abonnements" className="relative scroll-mt-44 overflow-hidden rounded-[2rem] bg-ink-900 p-6 md:p-10">
             <BrandTexture />
             <div className="relative">
               <div className="mb-8 flex items-start gap-4">
@@ -591,6 +517,72 @@ export default async function ServicesPage() {
               </Link>
             </li>
           </ul>
+        </section>
+
+        <section id="offres" className={cn('mt-12', blockClass())}>
+          <BlockHeading
+            n={number('offres') + 1}
+            hue="orange"
+            title="Nos offres"
+            lead="Construites par besoin : chacune regroupe les services les plus utiles à un profil ou à un objectif précis, pour démarrer vite et payer juste."
+          />
+
+          {offers.length === 0 ? (
+            <EmptyState title="Offres en cours de finalisation" description="Contactez-nous pour connaître nos offres actuelles." />
+          ) : (
+            // Une offre par bloc (retours cliente du 05/11/2026 : présentation plus
+            // claire qu'une grille de cartes de hauteurs inégales). Lignes « ! » du
+            // catalogue = mention importante, en rouge (validité, public réservé).
+            <ScrollReveal stagger={80} className="flex flex-col gap-5">
+              {offers.map((offer) => {
+                const { intro, bullets } = splitDescription(offer.description);
+                const quote = bullets.find((line) => line.startsWith('«'));
+                const audience = bullets.find((line) => line.startsWith('Pour :'));
+                const alerts = bullets.filter((line) => line.startsWith('!')).map((line) => line.replace(/^!\s*/, ''));
+                const points = bullets.filter((line) => line !== quote && line !== audience && !line.startsWith('!'));
+                return (
+                  <Card key={offer.id} accent="orange" className="overflow-hidden">
+                    <div className="grid lg:grid-cols-[1fr_1.2fr_340px]">
+                      <div className="flex flex-col gap-3 p-5 md:p-6">
+                        <h3 className="font-heading text-xl font-bold text-ink-900">{offer.title}</h3>
+                        {audience && <p className="text-xs font-semibold uppercase tracking-wide text-brand-orange">{audience.replace('Pour : ', 'Pour ')}</p>}
+                        <p className="text-sm leading-relaxed text-ink-600">{intro}</p>
+                        {alerts.map((alert) => (
+                          <p key={alert} className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2 text-sm font-semibold text-red-700 ring-1 ring-red-200">
+                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /> {alert}
+                          </p>
+                        ))}
+                      </div>
+                      <div className="flex flex-col gap-3 border-t border-dashed border-ink-900/10 p-5 md:p-6 lg:border-l lg:border-t-0">
+                        {points.length > 0 && (
+                          <ul className="space-y-2 text-sm text-ink-600">
+                            {points.map((point) => (
+                              <li key={point} className="flex items-start gap-2">
+                                <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand-orange" /> {point}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {quote && <p className="mt-auto text-sm italic text-ink-500">{quote}</p>}
+                      </div>
+                      <div className="flex flex-col justify-center gap-2 border-t border-ink-900/8 bg-brand-orange/[0.04] p-5 md:p-6 lg:border-l lg:border-t-0">
+                        <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-500">Tarif</p>
+                        {(offer.pricingTiers ?? []).map((tier) => (
+                          <AddTierRow
+                            key={tier.label}
+                            label={tier.label}
+                            price={tier.price}
+                            item={{ targetType: 'SERVICE', targetId: offer.id, title: offer.title, tierLabel: tier.label, price: tier.price, category: offer.category }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </Card>
+                );
+              })}
+            </ScrollReveal>
+          )}
+
         </section>
 
         {officePlans.length > 0 && (
@@ -820,67 +812,6 @@ export default async function ServicesPage() {
             </dl>
           </div>
         </section>
-
-        {packs.length > 0 && (
-          <section id="etranger" className={cn('mt-12', blockClass())}>
-            <BlockHeading
-              n={number('etranger') + 1}
-              hue="ink"
-              title="De l’étranger à l’Algérie, faites grandir votre projet ici"
-              lead="Vous vivez à l’étranger et souhaitez créer votre entreprise, développer une activité ou investir en Algérie ? IN NETWORK vous accompagne pour franchir les premières étapes de votre implantation, avec des solutions adaptées à votre projet et à votre niveau d’avancement."
-            />
-            {/* Un pack par bloc, comme les offres (retours cliente du 05/11/2026). */}
-            <ScrollReveal stagger={80} className="flex flex-col gap-4">
-              {packs.map((pack) => {
-                const { intro, bullets } = splitDescription(pack.description);
-                const tier = pack.pricingTiers?.[0];
-                return (
-                  <Card key={pack.id} accent="ink" className="overflow-hidden">
-                    <div className="grid lg:grid-cols-[1fr_1.2fr_340px]">
-                      <div className="flex flex-col gap-2 p-5 md:p-6">
-                        <h3 className="font-heading text-lg font-bold text-ink-900">{pack.title}</h3>
-                        <p className="text-sm leading-relaxed text-ink-600">{intro}</p>
-                      </div>
-                      <div className="border-t border-dashed border-ink-900/10 p-5 md:p-6 lg:border-l lg:border-t-0">
-                        {bullets.length > 0 && (
-                          <ul className="space-y-2 text-sm text-ink-600">
-                            {bullets.map((point) => (
-                              <li key={point} className="flex items-start gap-2">
-                                <Globe2 className="mt-0.5 h-4 w-4 shrink-0 text-ink-700" /> {point}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                      <div className="flex flex-col justify-center gap-2 border-t border-ink-900/8 bg-ink-900/[0.03] p-5 md:p-6 lg:border-l lg:border-t-0">
-                        {tier ? (
-                          <AddTierRow
-                            tone="ink"
-                            label={tier.label}
-                            price={tier.price}
-                            item={{ targetType: 'SERVICE', targetId: pack.id, title: pack.title, tierLabel: tier.label, price: tier.price, category: pack.category }}
-                          />
-                        ) : (
-                          <AddToCartButton
-                            variant="outline"
-                            className="w-full"
-                            label="Demander un devis"
-                            item={{ targetType: 'SERVICE', targetId: pack.id, title: pack.title, price: null, category: pack.category }}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
-            </ScrollReveal>
-            <p className="mt-6 max-w-3xl text-sm text-ink-500">
-              IN NETWORK assure l’orientation et la coordination. Les actes juridiques, fiscaux et notariaux sont réalisés par
-              les professionnels habilités ; certaines étapes nécessitent une présence physique selon la nature du projet.
-              La création à distance se fait sous procuration consulaire, qui prend fin à l’obtention du dernier document.
-            </p>
-          </section>
-        )}
 
         <section id="lieu" className={cn('mt-12', blockClass())}>
           <BlockHeading

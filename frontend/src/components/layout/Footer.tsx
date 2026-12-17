@@ -12,12 +12,12 @@ const COLUMNS = [
   {
     title: 'Services & tarifs',
     links: [
-      { href: '/services#offres', label: 'Nos offres' },
       { href: '/services#abonnements', label: 'Abonnement annuel' },
       { href: '/services#espaces', label: 'Espaces au mois' },
+      { href: '/services#offres', label: 'Nos offres' },
       { href: '/services#salles', label: 'Salles de réunion' },
       { href: '/services#services', label: 'Services aux entreprises' },
-      { href: '/services#etranger', label: 'Depuis l’étranger' },
+      { href: '/depuis-l-etranger', label: 'Depuis l’étranger' },
       { href: '/devis', label: 'Ma demande de devis' },
     ],
   },

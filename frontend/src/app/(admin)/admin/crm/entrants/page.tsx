@@ -14,7 +14,7 @@ import { OdooOfferPanel } from '@/components/admin/OdooOfferPanel';
 import { LeadFormModal } from '@/components/admin/LeadFormModal';
 import { KindBadge, PageTitle, Pill, PriorityBadge, useCrmAccess } from '@/components/admin/crm-ui';
 import { api } from '@/lib/admin-api';
-import { CLOSED_STAGES, dateTimeFr, dayLabel, isLate, money, originLabel, PIPELINE, staffName, waitingFor } from '@/lib/crm';
+import { CLOSED_STAGES, dateTimeFr, dayLabel, LATE_STYLE, lateness, money, originLabel, PIPELINE, staffName, waitingFor } from '@/lib/crm';
 import { useNow } from '@/lib/use-now';
 import { cn } from '@/lib/utils';
 import type { LeadListItem } from '@/types/crm';
@@ -28,7 +28,8 @@ import type { LeadListItem } from '@/types/crm';
 // contiennent quelque chose.
 //
 // Demande du 13/12/2026 : classement visible par date d'arrivée (un titre par
-// jour), et tout prospect non traité depuis 24 h passe à l'orange.
+// jour), et tout prospect non traité depuis 24 h passe à l'orange, puis au
+// rouge au-delà de 48 h (demande du 16/12/2026).
 
 type Tab = 'nouveaux' | 'attribuer' | 'relances';
 
@@ -37,9 +38,10 @@ const WORKING = ['ASSIGNED', 'QUALIFIED', 'FOLLOW_UP'];
 function LeadCard({ lead, children, accent, now = 0 }: { lead: LeadListItem; children: React.ReactNode; accent: 'blue' | 'orange' | 'yellow'; now?: number }) {
   // `now` n'est donné que pour les prospects à traiter : eux seuls ont un délai.
   // Orange franc, distinct de l'orange rouge de la charte (déjà celui des boutons).
-  const late = isLate(lead.createdAt, now);
+  const level = lateness(lead.createdAt, now);
+  const late = level !== 'none' ? LATE_STYLE[level] : null;
   return (
-    <Card accent={late ? 'none' : accent} className={cn(late && 'border-orange-400 bg-orange-100 ring-1 ring-orange-400 hover:border-orange-500')}>
+    <Card accent={late ? 'none' : accent} className={cn(late?.card)}>
       <CardContent className="relative space-y-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -47,7 +49,7 @@ function LeadCard({ lead, children, accent, now = 0 }: { lead: LeadListItem; chi
               {lead.reference} · reçu le {dateTimeFr(lead.createdAt)}
             </p>
             {now > 0 && (
-              <p className={cn('mt-1 inline-flex items-center gap-1 rounded-pill px-2.5 py-0.5 text-xs font-semibold', late ? 'bg-orange-400 text-ink-900' : 'bg-ink-900/6 text-ink-600')}>
+              <p className={cn('mt-1 inline-flex items-center gap-1 rounded-pill px-2.5 py-0.5 text-xs font-semibold', late ? late.chip : 'bg-ink-900/6 text-ink-600')}>
                 {late ? <AlertTriangle className="h-3 w-3" /> : <Clock className="h-3 w-3" />} {late ? 'Non traité depuis' : 'Attend depuis'} {waitingFor(lead.createdAt, now)}
               </p>
             )}
@@ -124,7 +126,8 @@ function IncomingLeads() {
     }
     return groups;
   }, [fresh, order, now]);
-  const lateCount = fresh.filter((l) => isLate(l.createdAt, now)).length;
+  const redCount = fresh.filter((l) => lateness(l.createdAt, now) === 'red').length;
+  const orangeCount = fresh.filter((l) => lateness(l.createdAt, now) === 'orange').length;
 
   if (!access.manageLeads) {
     return (
@@ -200,10 +203,19 @@ function IncomingLeads() {
         ) : (
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              {lateCount > 0 ? (
-                <p role="status" className="inline-flex items-center gap-2 rounded-xl bg-orange-400 px-4 py-2 text-sm font-semibold text-ink-900">
-                  <AlertTriangle className="h-4 w-4" /> {lateCount} prospect{lateCount > 1 ? 's' : ''} non traité{lateCount > 1 ? 's' : ''} depuis plus de 24 h
-                </p>
+              {redCount + orangeCount > 0 ? (
+                <div role="status" className="flex flex-wrap gap-2">
+                  {redCount > 0 && (
+                    <p className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white">
+                      <AlertTriangle className="h-4 w-4" /> {redCount} non traité{redCount > 1 ? 's' : ''} depuis plus de 48 h
+                    </p>
+                  )}
+                  {orangeCount > 0 && (
+                    <p className="inline-flex items-center gap-2 rounded-xl bg-orange-400 px-4 py-2 text-sm font-semibold text-ink-900">
+                      <AlertTriangle className="h-4 w-4" /> {orangeCount} non traité{orangeCount > 1 ? 's' : ''} depuis plus de 24 h
+                    </p>
+                  )}
+                </div>
               ) : (
                 <p className="text-sm text-ink-600">Aucun prospect en attente depuis plus de 24 h.</p>
               )}

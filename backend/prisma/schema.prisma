@@ -1678,3 +1678,95 @@ model AppSetting {
 
   @@map("app_settings")
 }
+
+// ---------------------------------------------------------------------------
+// Campagnes e-mailing (demande du 16/12/2026) : modèles modifiables par blocs
+// (titre, texte, image, bouton…) mis en page dans la charte des e-mails
+// (lib/emailLayout.ts), puis envoi groupé et espacé aux clients, membres,
+// prospects et adresses ajoutées à la main. Chaque destinataire est suivi ;
+// lien de désinscription dans chaque e-mail.
+
+enum CampaignStatus {
+  DRAFT
+  SENDING
+  SENT
+  STOPPED
+}
+
+enum CampaignRecipientStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model EmailTemplate {
+  id          String          @id @default(cuid())
+  name        String
+  description String?         @db.Text
+  subject     String
+  /// Blocs du message (cf. modules/campaigns/blocks.ts).
+  blocks      Json
+  /// Modèles fournis (standard, espace-membre, reduction) : modifiables, pas supprimables.
+  builtIn     String?         @unique
+  createdById String?
+  updatedById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  campaigns   EmailCampaign[]
+
+  @@map("email_templates")
+}
+
+model EmailCampaign {
+  id             String                   @id @default(cuid())
+  name           String
+  subject        String
+  blocks         Json
+  templateId     String?
+  template       EmailTemplate?           @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  /// Publics choisis (cf. modules/campaigns/audience.ts).
+  audiences      Json
+  /// Adresses ajoutées à la main, une par ligne.
+  extraEmails    String?                  @db.Text
+  /// Adresses décochées dans la liste des destinataires.
+  excludedEmails Json?
+  status         CampaignStatus           @default(DRAFT)
+  createdById    String
+  sentById       String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  stoppedReason  String?                  @db.Text
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+  recipients     EmailCampaignRecipient[]
+
+  @@index([status])
+  @@map("email_campaigns")
+}
+
+model EmailCampaignRecipient {
+  id         String                  @id @default(cuid())
+  campaignId String
+  campaign   EmailCampaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  email      String
+  name       String?
+  company    String?
+  leadId     String?
+  status     CampaignRecipientStatus @default(PENDING)
+  error      String?                 @db.Text
+  sentAt     DateTime?
+  createdAt  DateTime                @default(now())
+
+  @@unique([campaignId, email])
+  @@index([campaignId, status])
+  @@map("email_campaign_recipients")
+}
+
+/// Adresses désinscrites des campagnes (lien en pied de chaque e-mail).
+model EmailUnsubscribe {
+  email     String   @id
+  createdAt DateTime @default(now())
+
+  @@map("email_unsubscribes")
+}

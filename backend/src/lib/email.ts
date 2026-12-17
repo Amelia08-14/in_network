@@ -11,6 +11,8 @@ interface SendEmailInput {
   to: string;
   subject: string;
   html: string;
+  /** Adresse qui reçoit les réponses (l'expéditeur peut être un « no-reply »). */
+  replyTo?: string;
   /** Pièces jointes (devis / factures PDF) — SMTP et Resend. */
   attachments?: EmailAttachment[];
 }
@@ -74,11 +76,11 @@ export const isEmailConfigured = () => Boolean((env.smtp.host && env.smtp.user &
 // de SMTP configuré). En l'absence totale de configuration (dev local), on
 // se contente de logger le contenu pour ne pas bloquer le développement des
 // flux qui en dépendent (vérif. email, factures...).
-export async function sendEmail({ to, subject, html, attachments }: SendEmailInput): Promise<void> {
+export async function sendEmail({ to, subject, html, replyTo, attachments }: SendEmailInput): Promise<void> {
   // Charte graphique IN NETWORK appliquée à tous les e-mails (cf. emailLayout.ts).
   const document = renderEmail({ subject, html });
   if (env.smtp.host && env.smtp.user && env.smtp.pass) {
-    await sendViaSmtp({ from: env.emailFrom, to, subject, html: document, attachments });
+    await sendViaSmtp({ from: env.emailFrom, to, replyTo, subject, html: document, attachments });
     return;
   }
 
@@ -92,6 +94,7 @@ export async function sendEmail({ to, subject, html, attachments }: SendEmailInp
       body: JSON.stringify({
         from: env.emailFrom,
         to,
+        reply_to: replyTo,
         subject,
         html: document,
         attachments: attachments?.map((file) => ({ filename: file.filename, content: file.content.toString('base64') })),

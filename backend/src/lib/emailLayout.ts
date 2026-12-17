@@ -59,14 +59,14 @@ function styleContent(html: string): string {
 }
 
 /** Document HTML complet aux couleurs d'IN NETWORK, autour d'un fragment de contenu. */
-export function renderEmail({ subject, html }: { subject: string; html: string }): string {
+export function renderEmail({ subject, html, hero }: { subject: string; html: string; /** Grande en-tête visuelle, pleine largeur sous le logo (campagnes). */ hero?: string }): string {
   // Un module qui fournit déjà un document complet garde sa mise en page.
   if (/^\s*<!doctype|^\s*<html/i.test(html)) return html;
   const site = env.appUrl.replace(/\/$/, '');
   const siteLabel = site.replace(/^https?:\/\//, '');
   const year = new Date().getFullYear();
   // Texte d'aperçu (boîte de réception) : la première phrase du message.
-  const preheader = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
+  const preheader = `${hero ?? ''} ${html}`.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 140);
 
   return `<!doctype html>
 <html lang="fr">
@@ -78,7 +78,10 @@ export function renderEmail({ subject, html }: { subject: string; html: string }
 <title>${escapeAttr(subject)}</title>
 <link href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@600;700&display=swap" rel="stylesheet">
 <style>
-  @media (max-width: 620px) { .card { padding: 28px 22px !important; } .wrap { padding: 16px 10px !important; } }
+  @media (max-width: 620px) { .card { padding: 28px 22px !important; } .wrap { padding: 16px 10px !important; }
+    .hero-title { font-size: 30px !important; }
+    .col { display: block !important; width: 100% !important; box-sizing: border-box !important; }
+    .gap { display: block !important; width: 100% !important; height: 14px !important; } }
   a { color: ${BRAND.orange}; }
 </style>
 </head>
@@ -87,12 +90,12 @@ export function renderEmail({ subject, html }: { subject: string; html: string }
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BRAND.paper};">
   <tr><td class="wrap" align="center" style="padding:32px 16px;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
-      <tr><td align="left" style="background:${BRAND.ink};border-radius:18px 18px 0 0;padding:26px 32px;">
+      <tr><td align="${hero ? 'center' : 'left'}" style="background:${BRAND.ink};border-radius:18px 18px 0 0;padding:26px 32px${hero ? ' 10px' : ''};">
         <a href="${site}" style="text-decoration:none;">
           <img src="${site}/email/logo-in-network-white.png" width="130" height="70" alt="IN NETWORK" style="display:block;border:0;outline:none;font-family:${FONT_HEADING};font-size:22px;font-weight:bold;color:#ffffff;">
         </a>
       </td></tr>
-      <tr><td style="background:${BRAND.orange};height:4px;line-height:4px;font-size:0;">&nbsp;</td></tr>
+      ${hero ?? `<tr><td style="background:${BRAND.orange};height:4px;line-height:4px;font-size:0;">&nbsp;</td></tr>`}
       <tr><td class="card" style="background:#ffffff;padding:36px 36px 28px;border-left:1px solid ${BRAND.line};border-right:1px solid ${BRAND.line};">
         ${styleContent(html)}
       </td></tr>

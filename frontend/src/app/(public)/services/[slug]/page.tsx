@@ -102,7 +102,7 @@ export default async function ServiceDetailPage({ params }: { params: Promise<{ 
           <nav aria-label="Fil d’Ariane" className="mb-8 flex flex-wrap items-center gap-2 text-sm text-ink-500">
             <Link href="/services" className="hover:text-ink-900">Services & tarifs</Link>
             <span aria-hidden>/</span>
-            <Link href="/services#services" className="hover:text-ink-900">{family?.label ?? CATEGORY_LABEL[category] ?? 'Services'}</Link>
+            <Link href={service.category === 'DIASPORA' ? '/depuis-l-etranger' : service.category === 'OFFRE' ? '/services#offres' : '/services#services'} className="hover:text-ink-900">{family?.label ?? CATEGORY_LABEL[category] ?? 'Services'}</Link>
           </nav>
           <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr] lg:items-start">
             <div>

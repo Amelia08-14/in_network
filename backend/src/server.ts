@@ -3,9 +3,12 @@ import { app } from './app';
 import { env } from './config/env';
 import { runMatchingJob } from './lib/matching/job';
 import { runAutomations } from './modules/crm/automations.service';
+import { resumeInterruptedCampaigns } from './modules/campaigns/campaigns.service';
 
 app.listen(env.port, () => {
   console.log(`[in-network-api] démarré sur http://localhost:${env.port} (${env.nodeEnv})`);
+  // Campagnes e-mailing interrompues par un redémarrage : l'envoi reprend.
+  resumeInterruptedCampaigns();
 });
 
 // Automatisations commerciales (relances devis/factures, alertes leads et
