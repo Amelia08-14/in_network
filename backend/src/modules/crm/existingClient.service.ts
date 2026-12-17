@@ -1,4 +1,5 @@
 import type { DeliveryPole, ServiceOrderStatus } from '../../generated/prisma/client';
+import { getSettings } from '../settings/settings.service';
 import { prisma } from '../../lib/prisma';
 import { ApiError } from '../../utils/apiResponse';
 import { activateMember, ensureMemberAccount } from './activation.service';
@@ -107,6 +108,12 @@ export async function registerExistingClient(leadId: string, input: ExistingClie
   ]);
 
   const now = new Date();
+  // Import sans e-mail : les alertes d'échéance dont la date est déjà passée
+  // (contrat à 20 jours de la fin : J-60 et J-30) sont notées comme faites, sinon
+  // les automatisations écriraient au client dans l'heure. Les suivantes partent normalement.
+  const alertDays = input.sendAccess === false ? [...(await getSettings()).expiryAlertDays].sort((a, b) => b - a) : [];
+  const alreadyDue = (expiresAt: Date | null, index: number) =>
+    expiresAt && alertDays[index] !== undefined && expiresAt.getTime() <= now.getTime() + alertDays[index] * 86_400_000 ? now : null;
   const owner = lead.assignedToId ?? actorId;
   const summary: string[] = [];
   for (const line of input.services) {
@@ -154,6 +161,9 @@ export async function registerExistingClient(leadId: string, input: ExistingClie
         completedAt: active ? line.startsAt : null,
         startsAt: line.startsAt,
         expiresAt,
+        alert60At: alreadyDue(expiresAt, 0),
+        alert30At: alreadyDue(expiresAt, 1),
+        alert7At: alreadyDue(expiresAt, 2),
         subscriptionId,
         notes: `Service repris lors de l’enregistrement du client existant (client depuis le ${dateFr(input.clientSince)}).`,
         tasks: {
